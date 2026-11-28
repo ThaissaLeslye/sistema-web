@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMemo, type ChangeEvent } from "react";
-import { Alert, Button, Col, Form, Row } from "react-bootstrap";
+import { Alert, Button, Col, Form, InputGroup, Row } from "react-bootstrap";
 import { useForm, useWatch } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
 import { useDadosBancarios } from "../hooks/useDadosBancarios";
@@ -15,8 +15,8 @@ import {
 } from "../utils/formatadores";
 import {
     ESTADOS_CIVIS_PF,
-    ehPessoaJuridica,
-    extrairDigitos,
+    derivarTipoPessoa,
+    type TipoPessoaFormulario,
 } from "../utils/normalizadores";
 
 export interface EstadoNavegacaoCadastro {
@@ -25,6 +25,20 @@ export interface EstadoNavegacaoCadastro {
         nome: string;
     };
 }
+
+// Combina múltiplos IDs de descrição acessível (ajuda, aviso de bloqueio e erro) sem espaços sobrando
+function combinarIdsDescricao(
+    ...ids: Array<string | undefined>
+): string | undefined {
+    const validos = ids.filter((id): id is string => Boolean(id));
+    return validos.length > 0 ? validos.join(" ") : undefined;
+}
+
+const ROTULOS_TIPO_PESSOA: Record<TipoPessoaFormulario, string> = {
+    fisica: "Pessoa Física",
+    juridica: "Pessoa Jurídica",
+    indefinido: "Tipo indefinido",
+};
 
 export function NovoClientePage() {
     const navigate = useNavigate();
@@ -44,15 +58,14 @@ export function NovoClientePage() {
         register,
         handleSubmit,
         control,
-        getValues,
         setValue,
         formState: { errors, isSubmitting, submitCount },
     } = useForm<NovoClienteFormInput, unknown, NovoClienteFormOutput>({
         resolver: zodResolver(esquema),
         defaultValues: {
+            cpfCnpj: "",
             nome: "",
             nomeSocial: "",
-            cpfCnpj: "",
             rg: "",
             dataNascimento: "",
             email: "",
@@ -69,7 +82,13 @@ export function NovoClientePage() {
         name: "cpfCnpj",
         defaultValue: "",
     });
-    const pessoaJuridica = ehPessoaJuridica(documentoAtual);
+
+    const tipoPessoa = derivarTipoPessoa(documentoAtual);
+    const pessoaJuridica = tipoPessoa === "juridica";
+    const camposBloqueados = tipoPessoa === "indefinido";
+    const idAvisoBloqueio = camposBloqueados
+        ? "aviso-campos-bloqueados"
+        : undefined;
     const possuiErros = submitCount > 0 && Object.keys(errors).length > 0;
 
     const handleChangeDocumento = (
@@ -78,11 +97,21 @@ export function NovoClientePage() {
         const valorFormatado = aplicarMascaraCpfCnpj(evento.target.value);
         evento.target.value = valorFormatado;
 
-        const digitos = extrairDigitos(valorFormatado);
-        if (digitos.length === 14) {
-            setValue("estadoCivil", "Não Possui", { shouldValidate: true });
-        } else if (getValues("estadoCivil") === "Não Possui") {
-            setValue("estadoCivil", "", { shouldValidate: false });
+        const novoTipo = derivarTipoPessoa(valorFormatado);
+
+        if (novoTipo !== tipoPessoa) {
+            if (novoTipo === "juridica") {
+                setValue("rg", "ISENTO", {
+                    shouldValidate: submitCount > 0,
+                });
+                setValue("estadoCivil", "Não Possui", {
+                    shouldValidate: submitCount > 0,
+                });
+            } else {
+                // Limpa RG e estado civil sempre que o tipo mudar para Pessoa Física ou indefinido
+                setValue("rg", "", { shouldValidate: false });
+                setValue("estadoCivil", "", { shouldValidate: false });
+            }
         }
     };
 
@@ -195,6 +224,92 @@ export function NovoClientePage() {
 
             <Form noValidate onSubmit={handleSubmit(onSubmit)}>
                 <Row className="g-3">
+                    {/* 1º Campo: CPF / CNPJ — define o tipo de pessoa e libera os demais campos */}
+                    <Col xs={12}>
+                        <Form.Group controlId="campo-cpf-cnpj">
+                            <Form.Label
+                                className="small text-uppercase fw-semibold"
+                                style={{ color: "var(--cor-primaria)" }}
+                            >
+                                CPF / CNPJ{" "}
+                                <span
+                                    className="text-danger"
+                                    aria-hidden="true"
+                                >
+                                    *
+                                </span>
+                            </Form.Label>
+                            <InputGroup hasValidation>
+                                <Form.Control
+                                    type="text"
+                                    inputMode="numeric"
+                                    autoComplete="off"
+                                    maxLength={18}
+                                    placeholder="000.000.000-00 ou 00.000.000/0000-00"
+                                    required
+                                    isInvalid={Boolean(errors.cpfCnpj)}
+                                    aria-invalid={Boolean(errors.cpfCnpj)}
+                                    aria-describedby={combinarIdsDescricao(
+                                        "tipo-pessoa-identificado",
+                                        "ajuda-cpfCnpj",
+                                        idAvisoBloqueio,
+                                        errors.cpfCnpj
+                                            ? "erro-cpfCnpj"
+                                            : undefined,
+                                    )}
+                                    {...register("cpfCnpj", {
+                                        onChange: handleChangeDocumento,
+                                    })}
+                                />
+                                <InputGroup.Text
+                                    id="tipo-pessoa-identificado"
+                                    aria-live="polite"
+                                    className={
+                                        camposBloqueados
+                                            ? "small text-secondary bg-light"
+                                            : "small fw-semibold bg-light"
+                                    }
+                                    style={
+                                        !camposBloqueados
+                                            ? { color: "var(--cor-primaria)" }
+                                            : undefined
+                                    }
+                                >
+                                    {ROTULOS_TIPO_PESSOA[tipoPessoa]}
+                                </InputGroup.Text>
+                                {errors.cpfCnpj && (
+                                    <Form.Control.Feedback
+                                        id="erro-cpfCnpj"
+                                        type="invalid"
+                                    >
+                                        {errors.cpfCnpj.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </InputGroup>
+                            <Form.Text
+                                id="ajuda-cpfCnpj"
+                                className="text-secondary d-block"
+                            >
+                                {tipoPessoa === "fisica"
+                                    ? "CPF identificado (11 dígitos) — cadastro de Pessoa Física."
+                                    : tipoPessoa === "juridica"
+                                      ? "CNPJ identificado (14 dígitos) — cadastro de Pessoa Jurídica."
+                                      : "Informe 11 dígitos para CPF ou 14 dígitos para CNPJ."}
+                            </Form.Text>
+                            {camposBloqueados && (
+                                <Form.Text
+                                    id="aviso-campos-bloqueados"
+                                    className="d-block fw-semibold mt-1"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    Os demais campos permanecem desabilitados
+                                    até que um CPF (11 dígitos) ou CNPJ (14
+                                    dígitos) seja preenchido.
+                                </Form.Text>
+                            )}
+                        </Form.Group>
+                    </Col>
+
                     {/* Nome completo / Razão social */}
                     <Col xs={12} md={6}>
                         <Form.Group controlId="campo-nome">
@@ -215,6 +330,8 @@ export function NovoClientePage() {
                             <Form.Control
                                 type="text"
                                 autoComplete="name"
+                                maxLength={100}
+                                disabled={camposBloqueados}
                                 placeholder={
                                     pessoaJuridica
                                         ? "Ex.: Padaria Estrela Ltda"
@@ -223,9 +340,10 @@ export function NovoClientePage() {
                                 required
                                 isInvalid={Boolean(errors.nome)}
                                 aria-invalid={Boolean(errors.nome)}
-                                aria-describedby={
-                                    errors.nome ? "erro-nome" : undefined
-                                }
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
+                                    errors.nome ? "erro-nome" : undefined,
+                                )}
                                 {...register("nome")}
                             />
                             {errors.nome && (
@@ -254,14 +372,17 @@ export function NovoClientePage() {
                             <Form.Control
                                 type="text"
                                 autoComplete="nickname"
+                                maxLength={100}
+                                disabled={camposBloqueados}
                                 placeholder="Opcional"
                                 isInvalid={Boolean(errors.nomeSocial)}
                                 aria-invalid={Boolean(errors.nomeSocial)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.nomeSocial
                                         ? "erro-nomeSocial"
-                                        : undefined
-                                }
+                                        : undefined,
+                                )}
                                 {...register("nomeSocial")}
                             />
                             {errors.nomeSocial && (
@@ -276,60 +397,7 @@ export function NovoClientePage() {
                         </Form.Group>
                     </Col>
 
-                    {/* CPF / CNPJ */}
-                    <Col xs={12} md={6}>
-                        <Form.Group controlId="campo-cpf-cnpj">
-                            <Form.Label
-                                className="small text-uppercase fw-semibold"
-                                style={{ color: "var(--cor-primaria)" }}
-                            >
-                                CPF / CNPJ{" "}
-                                <span
-                                    className="text-danger"
-                                    aria-hidden="true"
-                                >
-                                    *
-                                </span>
-                            </Form.Label>
-                            <Form.Control
-                                type="text"
-                                inputMode="numeric"
-                                autoComplete="off"
-                                maxLength={18}
-                                placeholder="000.000.000-00 ou 00.000.000/0000-00"
-                                required
-                                isInvalid={Boolean(errors.cpfCnpj)}
-                                aria-invalid={Boolean(errors.cpfCnpj)}
-                                aria-describedby={
-                                    errors.cpfCnpj
-                                        ? "erro-cpfCnpj"
-                                        : "ajuda-cpfCnpj"
-                                }
-                                {...register("cpfCnpj", {
-                                    onChange: handleChangeDocumento,
-                                })}
-                            />
-                            <Form.Text
-                                id="ajuda-cpfCnpj"
-                                className="text-secondary d-block"
-                            >
-                                {pessoaJuridica
-                                    ? "CNPJ identificado (14 dígitos)."
-                                    : "Informe 11 dígitos para CPF ou 14 para CNPJ."}
-                            </Form.Text>
-                            {errors.cpfCnpj && (
-                                <Form.Control.Feedback
-                                    id="erro-cpfCnpj"
-                                    type="invalid"
-                                    className="d-block"
-                                >
-                                    {errors.cpfCnpj.message}
-                                </Form.Control.Feedback>
-                            )}
-                        </Form.Group>
-                    </Col>
-
-                    {/* RG (opcional) */}
+                    {/* RG: ISENTO (somente leitura) para CNPJ; opcional formatado para CPF */}
                     <Col xs={12} md={6}>
                         <Form.Group controlId="campo-rg">
                             <Form.Label
@@ -341,14 +409,36 @@ export function NovoClientePage() {
                             <Form.Control
                                 type="text"
                                 autoComplete="off"
-                                placeholder="Opcional"
+                                maxLength={12}
+                                disabled={camposBloqueados}
+                                readOnly={pessoaJuridica}
+                                className={
+                                    pessoaJuridica ? "bg-light" : undefined
+                                }
+                                placeholder={
+                                    pessoaJuridica
+                                        ? "ISENTO"
+                                        : "Opcional (ex.: 12.345.678-X)"
+                                }
                                 isInvalid={Boolean(errors.rg)}
                                 aria-invalid={Boolean(errors.rg)}
-                                aria-describedby={
-                                    errors.rg ? "erro-rg" : undefined
-                                }
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
+                                    !camposBloqueados ? "ajuda-rg" : undefined,
+                                    errors.rg ? "erro-rg" : undefined,
+                                )}
                                 {...register("rg")}
                             />
+                            {!camposBloqueados && (
+                                <Form.Text
+                                    id="ajuda-rg"
+                                    className="text-secondary d-block"
+                                >
+                                    {pessoaJuridica
+                                        ? "Definido automaticamente como ISENTO para Pessoa Jurídica."
+                                        : "Opcional. De 5 a 12 caracteres (dígitos, ponto, hífen e X apenas no final)."}
+                                </Form.Text>
+                            )}
                             {errors.rg && (
                                 <Form.Control.Feedback
                                     id="erro-rg"
@@ -383,15 +473,17 @@ export function NovoClientePage() {
                                 inputMode="numeric"
                                 autoComplete="bday"
                                 maxLength={10}
+                                disabled={camposBloqueados}
                                 placeholder="dd/mm/aaaa"
                                 required
                                 isInvalid={Boolean(errors.dataNascimento)}
                                 aria-invalid={Boolean(errors.dataNascimento)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.dataNascimento
                                         ? "erro-dataNascimento"
-                                        : undefined
-                                }
+                                        : undefined,
+                                )}
                                 {...register("dataNascimento", {
                                     onChange: handleChangeData,
                                 })}
@@ -426,13 +518,15 @@ export function NovoClientePage() {
                             <Form.Control
                                 type="email"
                                 autoComplete="email"
+                                disabled={camposBloqueados}
                                 placeholder="Ex.: cliente@dominio.com"
                                 required
                                 isInvalid={Boolean(errors.email)}
                                 aria-invalid={Boolean(errors.email)}
-                                aria-describedby={
-                                    errors.email ? "erro-email" : undefined
-                                }
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
+                                    errors.email ? "erro-email" : undefined,
+                                )}
                                 {...register("email")}
                             />
                             {errors.email && (
@@ -466,15 +560,17 @@ export function NovoClientePage() {
                                 type="text"
                                 inputMode="decimal"
                                 autoComplete="off"
+                                disabled={camposBloqueados}
                                 placeholder="Ex.: 72000,00"
                                 required
                                 isInvalid={Boolean(errors.rendaAnual)}
                                 aria-invalid={Boolean(errors.rendaAnual)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.rendaAnual
                                         ? "erro-rendaAnual"
-                                        : undefined
-                                }
+                                        : undefined,
+                                )}
                                 {...register("rendaAnual")}
                             />
                             {errors.rendaAnual && (
@@ -508,15 +604,17 @@ export function NovoClientePage() {
                                 type="text"
                                 inputMode="decimal"
                                 autoComplete="off"
+                                disabled={camposBloqueados}
                                 placeholder="Ex.: 150000,00"
                                 required
                                 isInvalid={Boolean(errors.patrimonio)}
                                 aria-invalid={Boolean(errors.patrimonio)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.patrimonio
                                         ? "erro-patrimonio"
-                                        : undefined
-                                }
+                                        : undefined,
+                                )}
                                 {...register("patrimonio")}
                             />
                             {errors.patrimonio && (
@@ -548,18 +646,21 @@ export function NovoClientePage() {
                             </Form.Label>
                             <Form.Select
                                 required
+                                disabled={camposBloqueados}
                                 className={
                                     pessoaJuridica ? "bg-light" : undefined
                                 }
                                 isInvalid={Boolean(errors.estadoCivil)}
                                 aria-invalid={Boolean(errors.estadoCivil)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
+                                    pessoaJuridica
+                                        ? "ajuda-estadoCivil"
+                                        : undefined,
                                     errors.estadoCivil
                                         ? "erro-estadoCivil"
-                                        : pessoaJuridica
-                                          ? "ajuda-estadoCivil"
-                                          : undefined
-                                }
+                                        : undefined,
+                                )}
                                 {...register("estadoCivil")}
                             >
                                 {pessoaJuridica ? (
@@ -617,13 +718,15 @@ export function NovoClientePage() {
                             </Form.Label>
                             <Form.Select
                                 required
+                                disabled={camposBloqueados}
                                 isInvalid={Boolean(errors.codigoAgencia)}
                                 aria-invalid={Boolean(errors.codigoAgencia)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.codigoAgencia
                                         ? "erro-codigoAgencia"
-                                        : undefined
-                                }
+                                        : undefined,
+                                )}
                                 {...register("codigoAgencia")}
                             >
                                 <option value="">
@@ -668,15 +771,17 @@ export function NovoClientePage() {
                             <Form.Control
                                 type="text"
                                 autoComplete="street-address"
+                                disabled={camposBloqueados}
                                 placeholder="Ex.: Av. Vitória, 1000 - Centro, Vitória/ES"
                                 required
                                 isInvalid={Boolean(errors.endereco)}
                                 aria-invalid={Boolean(errors.endereco)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.endereco
                                         ? "erro-endereco"
-                                        : undefined
-                                }
+                                        : undefined,
+                                )}
                                 {...register("endereco")}
                             />
                             {errors.endereco && (
@@ -705,7 +810,8 @@ export function NovoClientePage() {
                         type="submit"
                         variant="primary"
                         className="fw-semibold"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || camposBloqueados}
+                        aria-describedby={idAvisoBloqueio}
                     >
                         {isSubmitting ? "Cadastrando..." : "Cadastrar cliente"}
                     </Button>
