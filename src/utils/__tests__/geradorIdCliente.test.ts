@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gerarProximoIdCliente } from "./geradorIdCliente";
+import { gerarProximoIdCliente } from "../geradorIdCliente";
 
 describe("gerarProximoIdCliente", () => {
     it("retorna CLI-001 quando a lista de clientes está vazia", () => {

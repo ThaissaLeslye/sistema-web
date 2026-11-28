@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { Agencia, Cliente, Conta } from "../types/banking";
+import type { Agencia, Cliente, Conta } from "../../types/banking";
 import {
     buscarAgenciaDoCliente,
     buscarClientePorId,
     filtrarContasDoCliente,
-} from "./detalhesCliente";
-import { formatarData, formatarMoeda, formatarTipoConta } from "./formatadores";
+} from "../detalhesCliente";
+import {
+    formatarData,
+    formatarMoeda,
+    formatarTipoConta,
+} from "../formatadores";
 
 const CLIENTES_MOCK: readonly Cliente[] = [
     {

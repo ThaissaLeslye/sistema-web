@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Agencia, Cliente } from "../types/banking";
-import { criarEsquemaNovoCliente } from "./clienteSchema";
-import { derivarTipoPessoa } from "./normalizadores";
+import type { Agencia, Cliente } from "../../types/banking";
+import { criarEsquemaNovoCliente } from "../clienteSchema";
+import { derivarTipoPessoa } from "../normalizadores";
 
 const CLIENTES_EXISTENTES_MOCK: readonly Cliente[] = [
     {

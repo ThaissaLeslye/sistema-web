@@ -12,6 +12,7 @@ import {
 import {
     aplicarMascaraCpfCnpj,
     aplicarMascaraData,
+    aplicarMascaraMoeda,
 } from "../utils/formatadores";
 import {
     ESTADOS_CIVIS_PF,
@@ -117,6 +118,10 @@ export function NovoClientePage() {
 
     const handleChangeData = (evento: ChangeEvent<HTMLInputElement>): void => {
         evento.target.value = aplicarMascaraData(evento.target.value);
+    };
+
+    const handleChangeMoeda = (evento: ChangeEvent<HTMLInputElement>): void => {
+        evento.target.value = aplicarMascaraMoeda(evento.target.value);
     };
 
     const onSubmit = (dadosValidos: NovoClienteFormOutput): void => {
@@ -558,10 +563,10 @@ export function NovoClientePage() {
                             </Form.Label>
                             <Form.Control
                                 type="text"
-                                inputMode="decimal"
+                                inputMode="numeric"
                                 autoComplete="off"
                                 disabled={camposBloqueados}
-                                placeholder="Ex.: 72000,00"
+                                placeholder="0,00"
                                 required
                                 isInvalid={Boolean(errors.rendaAnual)}
                                 aria-invalid={Boolean(errors.rendaAnual)}
@@ -571,7 +576,9 @@ export function NovoClientePage() {
                                         ? "erro-rendaAnual"
                                         : undefined,
                                 )}
-                                {...register("rendaAnual")}
+                                {...register("rendaAnual", {
+                                    onChange: handleChangeMoeda,
+                                })}
                             />
                             {errors.rendaAnual && (
                                 <Form.Control.Feedback
@@ -602,10 +609,10 @@ export function NovoClientePage() {
                             </Form.Label>
                             <Form.Control
                                 type="text"
-                                inputMode="decimal"
+                                inputMode="numeric"
                                 autoComplete="off"
                                 disabled={camposBloqueados}
-                                placeholder="Ex.: 150000,00"
+                                placeholder="0,00"
                                 required
                                 isInvalid={Boolean(errors.patrimonio)}
                                 aria-invalid={Boolean(errors.patrimonio)}
@@ -615,7 +622,9 @@ export function NovoClientePage() {
                                         ? "erro-patrimonio"
                                         : undefined,
                                 )}
-                                {...register("patrimonio")}
+                                {...register("patrimonio", {
+                                    onChange: handleChangeMoeda,
+                                })}
                             />
                             {errors.patrimonio && (
                                 <Form.Control.Feedback
