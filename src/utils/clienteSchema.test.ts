@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Agencia, Cliente } from "../types/banking";
 import { criarEsquemaNovoCliente } from "./clienteSchema";
+import { derivarTipoPessoa } from "./normalizadores";
 
 const CLIENTES_EXISTENTES_MOCK: readonly Cliente[] = [
     {
@@ -29,25 +30,52 @@ const AGENCIAS_MOCK: readonly Agencia[] = [
     },
 ];
 
+const BASE_PF_VALIDA = {
+    nome: "Marina Silva",
+    nomeSocial: "",
+    cpfCnpj: "555.666.777-88",
+    rg: "",
+    dataNascimento: "14/05/1990",
+    email: "marina@exemplo.com",
+    endereco: "Rua Vitória, 200",
+    rendaAnual: "85.000,50",
+    patrimonio: "250000,00",
+    estadoCivil: "Casado",
+    codigoAgencia: "1001",
+};
+
+const BASE_PJ_VALIDA = {
+    nome: "Padaria Horizonte Ltda",
+    nomeSocial: "Horizonte Pães",
+    cpfCnpj: "98.765.432/0001-10",
+    rg: "ISENTO",
+    dataNascimento: "01/08/2015",
+    email: "contato@horizonte.com.br",
+    endereco: "Av. Central, 500",
+    rendaAnual: "420000,00",
+    patrimonio: "900000",
+    estadoCivil: "Não Possui",
+    codigoAgencia: "1002",
+};
+
 describe("criarEsquemaNovoCliente", () => {
     const esquema = criarEsquemaNovoCliente({
         clientesExistentes: CLIENTES_EXISTENTES_MOCK,
         agenciasDisponiveis: AGENCIAS_MOCK,
     });
 
+    it("deriva corretamente o tipo de pessoa conforme a quantidade de dígitos do documento", () => {
+        expect(derivarTipoPessoa("555.666.777-88")).toBe("fisica");
+        expect(derivarTipoPessoa("98.765.432/0001-10")).toBe("juridica");
+        expect(derivarTipoPessoa("123.456")).toBe("indefinido");
+        expect(derivarTipoPessoa("")).toBe("indefinido");
+    });
+
     it("valida cliente de CPF normalizando documento, números com vírgula e omitindo opcionais vazios", () => {
         const resultado = esquema.safeParse({
-            nome: "  Marina Silva  ",
+            ...BASE_PF_VALIDA,
+            nome: "  Marina   Silva  ",
             nomeSocial: "   ",
-            cpfCnpj: "555.666.777-88",
-            rg: "",
-            dataNascimento: "14/05/1990",
-            email: "marina@exemplo.com",
-            endereco: "Rua Vitória, 200",
-            rendaAnual: "85.000,50",
-            patrimonio: "250000,00",
-            estadoCivil: "Casado",
-            codigoAgencia: "1001",
         });
 
         expect(resultado.success).toBe(true);
@@ -64,41 +92,10 @@ describe("criarEsquemaNovoCliente", () => {
         expect("nomeSocial" in resultado.data).toBe(false);
     });
 
-    it("valida cliente de CNPJ exigindo estadoCivil 'Não Possui' e preservando opcionais preenchidos", () => {
-        const resultado = esquema.safeParse({
-            nome: "Padaria Horizonte Ltda",
-            nomeSocial: "Horizonte Pães",
-            cpfCnpj: "98.765.432/0001-10",
-            rg: "",
-            dataNascimento: "01/08/2015",
-            email: "contato@horizonte.com.br",
-            endereco: "Av. Central, 500",
-            rendaAnual: "420000,00",
-            patrimonio: "900000",
-            estadoCivil: "Não Possui",
-            codigoAgencia: "1002",
-        });
-
-        expect(resultado.success).toBe(true);
-        if (!resultado.success) return;
-
-        expect(resultado.data.cpfCnpj).toBe("98765432000110");
-        expect(resultado.data.estadoCivil).toBe("Não Possui");
-        expect(resultado.data.nomeSocial).toBe("Horizonte Pães");
-        expect("rg" in resultado.data).toBe(false);
-    });
-
     it("rejeita documento que não tenha 11 ou 14 dígitos", () => {
         const resultado = esquema.safeParse({
-            nome: "Carlos Mendes",
+            ...BASE_PF_VALIDA,
             cpfCnpj: "123.456.789",
-            dataNascimento: "10/03/1988",
-            email: "carlos@email.com",
-            endereco: "Rua B, 45",
-            rendaAnual: "50000",
-            patrimonio: "100000",
-            estadoCivil: "Solteiro",
-            codigoAgencia: "1001",
         });
 
         expect(resultado.success).toBe(false);
@@ -111,15 +108,8 @@ describe("criarEsquemaNovoCliente", () => {
 
     it("rejeita CPF/CNPJ já cadastrado mesmo quando enviado com pontuação diferente", () => {
         const resultado = esquema.safeParse({
-            nome: "Ana Souza Duplicada",
+            ...BASE_PF_VALIDA,
             cpfCnpj: "111.222.333-44",
-            dataNascimento: "14/05/1990",
-            email: "outra.ana@email.com",
-            endereco: "Rua das Flores, 123",
-            rendaAnual: "85000",
-            patrimonio: "250000",
-            estadoCivil: "Solteiro",
-            codigoAgencia: "1001",
         });
 
         expect(resultado.success).toBe(false);
@@ -131,15 +121,9 @@ describe("criarEsquemaNovoCliente", () => {
 
     it("rejeita renda anual ou patrimônio negativos", () => {
         const resultado = esquema.safeParse({
-            nome: "Lucas Pereira",
-            cpfCnpj: "99988877766",
-            dataNascimento: "20/07/1992",
-            email: "lucas@email.com",
-            endereco: "Rua C, 80",
+            ...BASE_PF_VALIDA,
             rendaAnual: "-1500,00",
             patrimonio: "-10",
-            estadoCivil: "Divorciado",
-            codigoAgencia: "1001",
         });
 
         expect(resultado.success).toBe(false);
@@ -148,5 +132,151 @@ describe("criarEsquemaNovoCliente", () => {
         const errosCampos = resultado.error.flatten().fieldErrors;
         expect(errosCampos.rendaAnual?.[0]).toContain("negativa");
         expect(errosCampos.patrimonio?.[0]).toContain("negativo");
+    });
+
+    // --- 5 testes: Campos que mudam conforme o tipo (RG e Estado Civil) ---
+
+    it("1. exige RG igual a 'ISENTO' e estado civil 'Não Possui' para Pessoa Jurídica (CNPJ)", () => {
+        const resultado = esquema.safeParse(BASE_PJ_VALIDA);
+
+        expect(resultado.success).toBe(true);
+        if (!resultado.success) return;
+
+        expect(resultado.data.cpfCnpj).toBe("98765432000110");
+        expect(resultado.data.rg).toBe("ISENTO");
+        expect(resultado.data.estadoCivil).toBe("Não Possui");
+    });
+
+    it("2. rejeita CNPJ quando RG não é 'ISENTO' (vazio ou numérico)", () => {
+        const semRg = esquema.safeParse({ ...BASE_PJ_VALIDA, rg: "" });
+        const rgNumerico = esquema.safeParse({
+            ...BASE_PJ_VALIDA,
+            rg: "12345678",
+        });
+
+        expect(semRg.success).toBe(false);
+        expect(rgNumerico.success).toBe(false);
+        if (!semRg.success) {
+            expect(semRg.error.flatten().fieldErrors.rg?.[0]).toContain(
+                "ISENTO",
+            );
+        }
+    });
+
+    it("3. valida RG opcional de CPF com 'X' no final e normaliza para maiúsculas", () => {
+        const resultado = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            rg: "12.345.678-x",
+        });
+
+        expect(resultado.success).toBe(true);
+        if (!resultado.success) return;
+
+        expect(resultado.data.rg).toBe("12.345.678-X");
+    });
+
+    it("4. rejeita RG de CPF com 'ISENTO', 'X' no meio ou fora do limite de 5 a 12 caracteres", () => {
+        const comIsento = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            rg: "ISENTO",
+        });
+        const comXNoMeio = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            rg: "12X45678",
+        });
+        const muitoCurto = esquema.safeParse({ ...BASE_PF_VALIDA, rg: "1234" });
+
+        expect(comIsento.success).toBe(false);
+        expect(comXNoMeio.success).toBe(false);
+        expect(muitoCurto.success).toBe(false);
+    });
+
+    it("5. rejeita estado civil inválido para CPF sem aplicar fallback 'Solteiro'", () => {
+        const comNaoPossui = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            estadoCivil: "Não Possui",
+        });
+        const vazio = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            estadoCivil: "",
+        });
+
+        expect(comNaoPossui.success).toBe(false);
+        expect(vazio.success).toBe(false);
+        if (!comNaoPossui.success) {
+            expect(
+                comNaoPossui.error.flatten().fieldErrors.estadoCivil?.[0],
+            ).toContain("estado civil válido");
+        }
+    });
+
+    // --- 4 testes: Nome e Nome Social por tipo ---
+
+    it("6. exige ao menos duas palavras no nome de Pessoa Física e rejeita números ou símbolos", () => {
+        const umaPalavra = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            nome: "Marina",
+        });
+        const comNumero = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            nome: "Marina Silva 2",
+        });
+
+        expect(umaPalavra.success).toBe(false);
+        expect(comNumero.success).toBe(false);
+        if (!umaPalavra.success) {
+            expect(umaPalavra.error.flatten().fieldErrors.nome?.[0]).toContain(
+                "duas palavras",
+            );
+        }
+    });
+
+    it("7. aceita nome social de PF com uma única palavra, apóstrofo/hífen e normaliza espaços repetidos", () => {
+        const resultado = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            nome: "  Ana-Clara   D'Ávila  ",
+            nomeSocial: "   Sol   ",
+        });
+
+        expect(resultado.success).toBe(true);
+        if (!resultado.success) return;
+
+        expect(resultado.data.nome).toBe("Ana-Clara D'Ávila");
+        expect(resultado.data.nomeSocial).toBe("Sol");
+    });
+
+    it("8. aceita números e símbolos comuns na razão social e nome fantasia de PJ, exigindo ao menos uma letra", () => {
+        const pjValida = esquema.safeParse({
+            ...BASE_PJ_VALIDA,
+            nome: "  Tech & Soluções 24/7 Ltda.  ",
+            nomeSocial: "  Estúdio 360º  ",
+        });
+        const pjSemLetras = esquema.safeParse({
+            ...BASE_PJ_VALIDA,
+            nome: "12345-678 / 0001",
+        });
+
+        expect(pjValida.success).toBe(true);
+        if (pjValida.success) {
+            expect(pjValida.data.nome).toBe("Tech & Soluções 24/7 Ltda.");
+            expect(pjValida.data.nomeSocial).toBe("Estúdio 360º");
+        }
+
+        expect(pjSemLetras.success).toBe(false);
+    });
+
+    it("9. rejeita nome ou razão social que ultrapasse 100 caracteres após normalizar espaços", () => {
+        const nomeLongo = `Maria ${"Silva ".repeat(20)}Santos`;
+        const resultado = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            nome: nomeLongo,
+        });
+
+        expect(resultado.success).toBe(false);
+        if (!resultado.success) {
+            expect(resultado.error.flatten().fieldErrors.nome?.[0]).toContain(
+                "100 caracteres",
+            );
+        }
     });
 });
