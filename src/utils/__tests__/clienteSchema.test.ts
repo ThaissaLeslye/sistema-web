@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Agencia, Cliente } from "../../types/banking";
-import { criarEsquemaNovoCliente } from "../clienteSchema";
+import {
+    criarEsquemaNovoCliente,
+    type NovoClienteFormInput,
+} from "../clienteSchema";
 import { derivarTipoPessoa } from "../normalizadores";
 
 const CLIENTES_EXISTENTES_MOCK: readonly Cliente[] = [
@@ -30,6 +33,24 @@ const AGENCIAS_MOCK: readonly Agencia[] = [
     },
 ];
 
+const MUNICIPIOS_ES_MOCK: readonly string[] = [
+    "Serra",
+    "Vila Velha",
+    "Vitória",
+];
+
+function obterErrosCampo(
+    issues: readonly {
+        readonly path: readonly PropertyKey[];
+        readonly message: string;
+    }[],
+    campo: keyof NovoClienteFormInput,
+): string[] {
+    return issues
+        .filter((issue) => issue.path[0] === campo)
+        .map((issue) => issue.message);
+}
+
 const BASE_PF_VALIDA = {
     nome: "Marina Silva",
     nomeSocial: "",
@@ -37,7 +58,12 @@ const BASE_PF_VALIDA = {
     rg: "",
     dataNascimento: "14/05/1990",
     email: "marina@exemplo.com",
-    endereco: "Rua Vitória, 200",
+    uf: "ES",
+    cidade: "Vitória",
+    bairro: "Centro",
+    tipoLogradouro: "Rua",
+    logradouro: "das Flores",
+    numero: "200",
     rendaAnual: "85.000,50",
     patrimonio: "250000,00",
     estadoCivil: "Casado",
@@ -51,7 +77,12 @@ const BASE_PJ_VALIDA = {
     rg: "ISENTO",
     dataNascimento: "01/08/2015",
     email: "contato@horizonte.com.br",
-    endereco: "Av. Central, 500",
+    uf: "ES",
+    cidade: "Vila Velha",
+    bairro: "Praia da Costa",
+    tipoLogradouro: "Av.",
+    logradouro: "Central",
+    numero: "500",
     rendaAnual: "420000,00",
     patrimonio: "900000",
     estadoCivil: "Não Possui",
@@ -62,6 +93,7 @@ describe("criarEsquemaNovoCliente", () => {
     const esquema = criarEsquemaNovoCliente({
         clientesExistentes: CLIENTES_EXISTENTES_MOCK,
         agenciasDisponiveis: AGENCIAS_MOCK,
+        municipiosDaUf: MUNICIPIOS_ES_MOCK,
     });
 
     it("deriva corretamente o tipo de pessoa conforme a quantidade de dígitos do documento", () => {
@@ -71,11 +103,12 @@ describe("criarEsquemaNovoCliente", () => {
         expect(derivarTipoPessoa("")).toBe("indefinido");
     });
 
-    it("valida cliente de CPF normalizando documento, números com vírgula e omitindo opcionais vazios", () => {
+    it("valida cliente de CPF normalizando documento, números com vírgula, endereço composto e omitindo opcionais vazios", () => {
         const resultado = esquema.safeParse({
             ...BASE_PF_VALIDA,
             nome: "  Marina   Silva  ",
             nomeSocial: "   ",
+            cidade: "vitoria",
         });
 
         expect(resultado.success).toBe(true);
@@ -83,6 +116,9 @@ describe("criarEsquemaNovoCliente", () => {
 
         expect(resultado.data.cpfCnpj).toBe("55566677788");
         expect(resultado.data.nome).toBe("Marina Silva");
+        expect(resultado.data.endereco).toBe(
+            "Rua das Flores 200 - Centro - Vitória ES",
+        );
         expect(resultado.data.rendaAnual).toBe(85000.5);
         expect(resultado.data.patrimonio).toBe(250000);
         expect(resultado.data.estadoCivil).toBe("Casado");
@@ -145,6 +181,9 @@ describe("criarEsquemaNovoCliente", () => {
         expect(resultado.data.cpfCnpj).toBe("98765432000110");
         expect(resultado.data.rg).toBe("ISENTO");
         expect(resultado.data.estadoCivil).toBe("Não Possui");
+        expect(resultado.data.endereco).toBe(
+            "Av. Central 500 - Praia da Costa - Vila Velha ES",
+        );
     });
 
     it("2. rejeita CNPJ quando RG não é 'ISENTO' (vazio ou numérico)", () => {
@@ -278,5 +317,38 @@ describe("criarEsquemaNovoCliente", () => {
                 "100 caracteres",
             );
         }
+    });
+
+    it("10. recusa cidade que não pertence à UF selecionada", () => {
+        const resultado = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            uf: "ES",
+            cidade: "São Paulo",
+        });
+
+        expect(resultado.success).toBe(false);
+        if (resultado.success) return;
+
+        const errosCidade = obterErrosCampo(resultado.error.issues, "cidade");
+        expect(errosCidade[0]).toContain("pertencente à UF");
+    });
+
+    it("11. recusa número 'sem número'/'S/N' e tipo de logradouro fora da lista padronizada", () => {
+        const resultado = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            tipoLogradouro: "Avenida",
+            numero: "S/N",
+        });
+
+        expect(resultado.success).toBe(false);
+        if (resultado.success) return;
+
+        const errosTipo = obterErrosCampo(
+            resultado.error.issues,
+            "tipoLogradouro",
+        );
+        const errosNumero = obterErrosCampo(resultado.error.issues, "numero");
+        expect(errosTipo[0]).toContain("tipo de logradouro");
+        expect(errosNumero[0]).toContain("começando por dígito");
     });
 });
