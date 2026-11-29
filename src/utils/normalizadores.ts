@@ -7,6 +7,24 @@ import type {
     TipoContaNormalizado,
 } from "../types/banking";
 
+const TAMANHO_CPF = 11;
+const REGEX_APENAS_ZEROS = /^0+$/;
+
+// Restaura zeros à esquerda removidos por células numéricas da planilha exclusivamente para CPFs (< 11 dígitos)
+export function normalizarDocumentoPlanilha(valor: string): string {
+    const digitos = extrairDigitos(valor);
+
+    if (digitos.length === 0 || REGEX_APENAS_ZEROS.test(digitos)) {
+        return "";
+    }
+
+    if (digitos.length < TAMANHO_CPF) {
+        return digitos.padStart(TAMANHO_CPF, "0");
+    }
+
+    return digitos;
+}
+
 // Lista imutável dos estados civis aplicáveis exclusivamente a Pessoa Física
 export const ESTADOS_CIVIS_PF: readonly EstadoCivilPessoaFisica[] = [
     "Solteiro",
@@ -150,7 +168,7 @@ export function normalizarCliente(
 ): Cliente | null {
     const id = linha.id?.trim() ?? "";
     const nome = linha.nome?.trim() ?? "";
-    const cpfCnpj = extrairDigitos(linha.cpfCnpj ?? "");
+    const cpfCnpj = normalizarDocumentoPlanilha(linha.cpfCnpj ?? "");
 
     if (!id || !nome || !cpfCnpj) {
         return null;
@@ -184,7 +202,9 @@ export function normalizarConta(
     linha: Record<string, string | undefined>,
 ): Conta | null {
     const id = linha.id?.trim() ?? "";
-    const cpfCnpjCliente = extrairDigitos(linha.cpfCnpjCliente ?? "");
+    const cpfCnpjCliente = normalizarDocumentoPlanilha(
+        linha.cpfCnpjCliente ?? "",
+    );
 
     if (!id || !cpfCnpjCliente) {
         return null;

@@ -49,11 +49,27 @@ export function TabelaClientes({
     }
 
     return (
-        <Table responsive hover className="align-middle caption-top mb-0">
+        <Table
+            responsive
+            hover
+            className="align-middle caption-top mb-0"
+            style={{ tableLayout: "fixed", minWidth: "62rem" }}
+        >
             <caption className="small text-secondary pt-0">
                 Lista de clientes cadastrados, documentos, contato, agência e
                 estado civil
             </caption>
+
+            {/* Larguras fixas para colunas de formato previsível; Nome e E-mail dividem o espaço restante */}
+            <colgroup>
+                <col />
+                <col style={{ width: "12rem" }} />
+                <col />
+                <col style={{ width: "8.5rem" }} />
+                <col style={{ width: "9rem" }} />
+                <col style={{ width: "8.5rem" }} />
+            </colgroup>
+
             <thead className="table-light">
                 <tr>
                     <th
@@ -102,14 +118,36 @@ export function TabelaClientes({
             </thead>
             <tbody>
                 {estado.dados.map((cliente) => (
-                    <tr key={cliente.id}>
-                        <td>{cliente.nome}</td>
-                        <td className="text-nowrap">
+                    <tr key={cliente.id} style={{ height: "4rem" }}>
+                        <td>
+                            <div
+                                className="truncar-2-linhas"
+                                title={cliente.nome}
+                            >
+                                {cliente.nome}
+                            </div>
+                        </td>
+                        <td
+                            className="text-nowrap"
+                            style={{ fontVariantNumeric: "tabular-nums" }}
+                        >
                             {formatarCpfCnpj(cliente.cpfCnpj)}
                         </td>
-                        <td>{cliente.email || "Não informado"}</td>
-                        <td>{cliente.codigoAgencia ?? "Não informado"}</td>
-                        <td>{cliente.estadoCivil}</td>
+                        <td>
+                            <div
+                                className="truncar-2-linhas"
+                                title={cliente.email || undefined}
+                            >
+                                {cliente.email || "Não informado"}
+                            </div>
+                        </td>
+                        <td
+                            className="text-nowrap"
+                            style={{ fontVariantNumeric: "tabular-nums" }}
+                        >
+                            {cliente.codigoAgencia ?? "Não informado"}
+                        </td>
+                        <td className="text-nowrap">{cliente.estadoCivil}</td>
                         <td className="text-center">
                             <Link
                                 to={`/clientes/${cliente.id}`}
