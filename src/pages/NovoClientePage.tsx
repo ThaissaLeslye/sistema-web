@@ -1,22 +1,31 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMemo, type ChangeEvent } from "react";
-import { Alert, Button, Col, Form, Row } from "react-bootstrap";
-import { useForm, useWatch } from "react-hook-form";
+import { useMemo, useState, type ChangeEvent } from "react";
+import { Alert, Button, Col, Form, InputGroup, Row } from "react-bootstrap";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
+import { CampoCidadePesquisavel } from "../components/CampoCidadePesquisavel";
 import { useDadosBancarios } from "../hooks/useDadosBancarios";
+import { carregarMunicipiosPorUf } from "../services/municipiosService";
+import type { EstadoRequisicao } from "../types/banking";
 import {
     criarEsquemaNovoCliente,
     type NovoClienteFormInput,
     type NovoClienteFormOutput,
 } from "../utils/clienteSchema";
 import {
+    TIPOS_LOGRADOURO,
+    UFS_BRASIL,
+    isUfValida,
+    type SiglaUf,
+} from "../utils/endereco";
+import {
     aplicarMascaraCpfCnpj,
-    aplicarMascaraData,
+    aplicarMascaraMoeda,
 } from "../utils/formatadores";
 import {
     ESTADOS_CIVIS_PF,
-    ehPessoaJuridica,
-    extrairDigitos,
+    derivarTipoPessoa,
+    type TipoPessoaFormulario,
 } from "../utils/normalizadores";
 
 export interface EstadoNavegacaoCadastro {
@@ -26,18 +35,53 @@ export interface EstadoNavegacaoCadastro {
     };
 }
 
+// Combina múltiplos IDs de descrição acessível (ajuda, aviso de bloqueio e erro) sem espaços sobrando
+function combinarIdsDescricao(
+    ...ids: Array<string | undefined>
+): string | undefined {
+    const validos = ids.filter((id): id is string => Boolean(id));
+    return validos.length > 0 ? validos.join(" ") : undefined;
+}
+
+const ROTULOS_TIPO_PESSOA: Record<TipoPessoaFormulario, string> = {
+    fisica: "Pessoa Física",
+    juridica: "Pessoa Jurídica",
+    indefinido: "Tipo indefinido",
+};
+
+const DATA_MINIMA_ISO = "1900-01-01";
+
+function obterDataHojeIsoLocal(): string {
+    const hoje = new Date();
+    const ano = String(hoje.getFullYear());
+    const mes = String(hoje.getMonth() + 1).padStart(2, "0");
+    const dia = String(hoje.getDate()).padStart(2, "0");
+    return `${ano}-${mes}-${dia}`;
+}
+
 export function NovoClientePage() {
     const navigate = useNavigate();
     const { estado, clientes, agencias, adicionarCliente, recarregar } =
         useDadosBancarios();
+
+    const [estadoMunicipios, setEstadoMunicipios] = useState<
+        EstadoRequisicao<readonly string[]>
+    >({ status: "idle" });
+
+    const municipiosDaUf = useMemo(
+        () =>
+            estadoMunicipios.status === "success" ? estadoMunicipios.dados : [],
+        [estadoMunicipios],
+    );
 
     const esquema = useMemo(
         () =>
             criarEsquemaNovoCliente({
                 clientesExistentes: clientes,
                 agenciasDisponiveis: agencias,
+                municipiosDaUf,
             }),
-        [clientes, agencias],
+        [clientes, agencias, municipiosDaUf],
     );
 
     const {
@@ -50,13 +94,17 @@ export function NovoClientePage() {
     } = useForm<NovoClienteFormInput, unknown, NovoClienteFormOutput>({
         resolver: zodResolver(esquema),
         defaultValues: {
+            cpfCnpj: "",
             nome: "",
             nomeSocial: "",
-            cpfCnpj: "",
             rg: "",
             dataNascimento: "",
             email: "",
-            endereco: "",
+            uf: "",
+            cidade: "",
+            tipoLogradouro: "",
+            logradouro: "",
+            numero: "",
             rendaAnual: "",
             patrimonio: "",
             estadoCivil: "",
@@ -69,8 +117,71 @@ export function NovoClientePage() {
         name: "cpfCnpj",
         defaultValue: "",
     });
-    const pessoaJuridica = ehPessoaJuridica(documentoAtual);
+
+    const ufAtual = useWatch({
+        control,
+        name: "uf",
+        defaultValue: "",
+    });
+
+    const tipoPessoa = derivarTipoPessoa(documentoAtual);
+    const pessoaJuridica = tipoPessoa === "juridica";
+    const camposBloqueados = tipoPessoa === "indefinido";
+    const idAvisoBloqueio = camposBloqueados
+        ? "aviso-campos-bloqueados"
+        : undefined;
     const possuiErros = submitCount > 0 && Object.keys(errors).length > 0;
+
+    const ufSelecionada = isUfValida(ufAtual) ? ufAtual : undefined;
+    const carregandoMunicipios = estadoMunicipios.status === "loading";
+    const erroMunicipios =
+        estadoMunicipios.status === "error"
+            ? estadoMunicipios.mensagem
+            : undefined;
+    const cidadeDesabilitada =
+        camposBloqueados ||
+        !ufSelecionada ||
+        carregandoMunicipios ||
+        Boolean(erroMunicipios);
+
+    const carregarMunicipiosDaUf = (ufAlvo: SiglaUf): void => {
+        setEstadoMunicipios({ status: "loading" });
+
+        void carregarMunicipiosPorUf(ufAlvo)
+            .then((municipios) => {
+                if (getValues("uf").trim().toUpperCase() !== ufAlvo) {
+                    return;
+                }
+                setEstadoMunicipios({ status: "success", dados: municipios });
+            })
+            .catch((erro: unknown) => {
+                if (getValues("uf").trim().toUpperCase() !== ufAlvo) {
+                    return;
+                }
+                const mensagem =
+                    erro instanceof Error
+                        ? erro.message
+                        : "Não foi possível carregar os municípios desta UF.";
+                setEstadoMunicipios({ status: "error", mensagem });
+            });
+    };
+
+    const handleChangeUf = (evento: ChangeEvent<HTMLSelectElement>): void => {
+        const ufLimpa = evento.target.value.trim().toUpperCase();
+        setValue("cidade", "", { shouldValidate: false });
+
+        if (isUfValida(ufLimpa)) {
+            carregarMunicipiosDaUf(ufLimpa);
+        } else {
+            setEstadoMunicipios({ status: "idle" });
+        }
+    };
+
+    const handleTentarNovamenteMunicipios = (): void => {
+        if (ufSelecionada) {
+            carregarMunicipiosDaUf(ufSelecionada);
+        }
+    };
 
     const handleChangeDocumento = (
         evento: ChangeEvent<HTMLInputElement>,
@@ -78,16 +189,28 @@ export function NovoClientePage() {
         const valorFormatado = aplicarMascaraCpfCnpj(evento.target.value);
         evento.target.value = valorFormatado;
 
-        const digitos = extrairDigitos(valorFormatado);
-        if (digitos.length === 14) {
-            setValue("estadoCivil", "Não Possui", { shouldValidate: true });
-        } else if (getValues("estadoCivil") === "Não Possui") {
-            setValue("estadoCivil", "", { shouldValidate: false });
+        const novoTipo = derivarTipoPessoa(valorFormatado);
+
+        if (novoTipo !== tipoPessoa) {
+            if (novoTipo === "juridica") {
+                setValue("rg", "ISENTO", {
+                    shouldValidate: submitCount > 0,
+                });
+                setValue("estadoCivil", "Não Possui", {
+                    shouldValidate: submitCount > 0,
+                });
+            } else {
+                // Limpa RG e estado civil sempre que o tipo mudar para Pessoa Física ou indefinido
+                setValue("rg", "", { shouldValidate: false });
+                setValue("estadoCivil", "", { shouldValidate: false });
+            }
         }
     };
 
-    const handleChangeData = (evento: ChangeEvent<HTMLInputElement>): void => {
-        evento.target.value = aplicarMascaraData(evento.target.value);
+    const dataMaximaHoje = useMemo(() => obterDataHojeIsoLocal(), []);
+
+    const handleChangeMoeda = (evento: ChangeEvent<HTMLInputElement>): void => {
+        evento.target.value = aplicarMascaraMoeda(evento.target.value);
     };
 
     const onSubmit = (dadosValidos: NovoClienteFormOutput): void => {
@@ -195,6 +318,93 @@ export function NovoClientePage() {
 
             <Form noValidate onSubmit={handleSubmit(onSubmit)}>
                 <Row className="g-3">
+                    {camposBloqueados && (
+                        <div
+                            id="aviso-campos-bloqueados"
+                            role="alert"
+                            className="alert alert-warning"
+                        >
+                            <span>
+                                Preencha o CPF ou CNPJ corretamente para liberar
+                                os demais campos do formulário.
+                            </span>
+                        </div>
+                    )}
+                    {/* 1º Campo: CPF / CNPJ — define o tipo de pessoa e libera os demais campos */}
+                    <Col xs={12}>
+                        <Form.Group controlId="campo-cpf-cnpj">
+                            <Form.Label
+                                className="small text-uppercase fw-semibold"
+                                style={{ color: "var(--cor-primaria)" }}
+                            >
+                                CPF / CNPJ{" "}
+                                <span
+                                    className="text-danger"
+                                    aria-hidden="true"
+                                >
+                                    *
+                                </span>
+                            </Form.Label>
+                            <InputGroup hasValidation>
+                                <Form.Control
+                                    type="text"
+                                    inputMode="numeric"
+                                    autoComplete="off"
+                                    maxLength={18}
+                                    placeholder="000.000.000-00 ou 00.000.000/0000-00"
+                                    required
+                                    isInvalid={Boolean(errors.cpfCnpj)}
+                                    aria-invalid={Boolean(errors.cpfCnpj)}
+                                    aria-describedby={combinarIdsDescricao(
+                                        "tipo-pessoa-identificado",
+                                        "ajuda-cpfCnpj",
+                                        idAvisoBloqueio,
+                                        errors.cpfCnpj
+                                            ? "erro-cpfCnpj"
+                                            : undefined,
+                                    )}
+                                    {...register("cpfCnpj", {
+                                        onChange: handleChangeDocumento,
+                                    })}
+                                />
+                                <InputGroup.Text
+                                    id="tipo-pessoa-identificado"
+                                    aria-live="polite"
+                                    className={
+                                        camposBloqueados
+                                            ? "small text-secondary bg-light"
+                                            : "small fw-semibold bg-light"
+                                    }
+                                    style={
+                                        !camposBloqueados
+                                            ? { color: "var(--cor-primaria)" }
+                                            : undefined
+                                    }
+                                >
+                                    {ROTULOS_TIPO_PESSOA[tipoPessoa]}
+                                </InputGroup.Text>
+                                {errors.cpfCnpj && (
+                                    <Form.Control.Feedback
+                                        id="erro-cpfCnpj"
+                                        type="invalid"
+                                    >
+                                        {errors.cpfCnpj.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </InputGroup>
+                            <Form.Text
+                                id="ajuda-cpfCnpj"
+                                className="text-secondary d-block"
+                            >
+                                {tipoPessoa === "fisica"
+                                    ? "CPF identificado (11 dígitos) — cadastro de Pessoa Física."
+                                    : tipoPessoa === "juridica"
+                                      ? "CNPJ identificado (14 dígitos) — cadastro de Pessoa Jurídica."
+                                      : "Informe 11 dígitos para CPF ou 14 dígitos para CNPJ."}
+                            </Form.Text>
+                        </Form.Group>
+                    </Col>
+
                     {/* Nome completo / Razão social */}
                     <Col xs={12} md={6}>
                         <Form.Group controlId="campo-nome">
@@ -215,6 +425,8 @@ export function NovoClientePage() {
                             <Form.Control
                                 type="text"
                                 autoComplete="name"
+                                maxLength={100}
+                                disabled={camposBloqueados}
                                 placeholder={
                                     pessoaJuridica
                                         ? "Ex.: Padaria Estrela Ltda"
@@ -223,9 +435,10 @@ export function NovoClientePage() {
                                 required
                                 isInvalid={Boolean(errors.nome)}
                                 aria-invalid={Boolean(errors.nome)}
-                                aria-describedby={
-                                    errors.nome ? "erro-nome" : undefined
-                                }
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
+                                    errors.nome ? "erro-nome" : undefined,
+                                )}
                                 {...register("nome")}
                             />
                             {errors.nome && (
@@ -254,14 +467,17 @@ export function NovoClientePage() {
                             <Form.Control
                                 type="text"
                                 autoComplete="nickname"
+                                maxLength={100}
+                                disabled={camposBloqueados}
                                 placeholder="Opcional"
                                 isInvalid={Boolean(errors.nomeSocial)}
                                 aria-invalid={Boolean(errors.nomeSocial)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.nomeSocial
                                         ? "erro-nomeSocial"
-                                        : undefined
-                                }
+                                        : undefined,
+                                )}
                                 {...register("nomeSocial")}
                             />
                             {errors.nomeSocial && (
@@ -276,60 +492,7 @@ export function NovoClientePage() {
                         </Form.Group>
                     </Col>
 
-                    {/* CPF / CNPJ */}
-                    <Col xs={12} md={6}>
-                        <Form.Group controlId="campo-cpf-cnpj">
-                            <Form.Label
-                                className="small text-uppercase fw-semibold"
-                                style={{ color: "var(--cor-primaria)" }}
-                            >
-                                CPF / CNPJ{" "}
-                                <span
-                                    className="text-danger"
-                                    aria-hidden="true"
-                                >
-                                    *
-                                </span>
-                            </Form.Label>
-                            <Form.Control
-                                type="text"
-                                inputMode="numeric"
-                                autoComplete="off"
-                                maxLength={18}
-                                placeholder="000.000.000-00 ou 00.000.000/0000-00"
-                                required
-                                isInvalid={Boolean(errors.cpfCnpj)}
-                                aria-invalid={Boolean(errors.cpfCnpj)}
-                                aria-describedby={
-                                    errors.cpfCnpj
-                                        ? "erro-cpfCnpj"
-                                        : "ajuda-cpfCnpj"
-                                }
-                                {...register("cpfCnpj", {
-                                    onChange: handleChangeDocumento,
-                                })}
-                            />
-                            <Form.Text
-                                id="ajuda-cpfCnpj"
-                                className="text-secondary d-block"
-                            >
-                                {pessoaJuridica
-                                    ? "CNPJ identificado (14 dígitos)."
-                                    : "Informe 11 dígitos para CPF ou 14 para CNPJ."}
-                            </Form.Text>
-                            {errors.cpfCnpj && (
-                                <Form.Control.Feedback
-                                    id="erro-cpfCnpj"
-                                    type="invalid"
-                                    className="d-block"
-                                >
-                                    {errors.cpfCnpj.message}
-                                </Form.Control.Feedback>
-                            )}
-                        </Form.Group>
-                    </Col>
-
-                    {/* RG (opcional) */}
+                    {/* RG: ISENTO (somente leitura) para CNPJ; opcional formatado para CPF */}
                     <Col xs={12} md={6}>
                         <Form.Group controlId="campo-rg">
                             <Form.Label
@@ -341,14 +504,36 @@ export function NovoClientePage() {
                             <Form.Control
                                 type="text"
                                 autoComplete="off"
-                                placeholder="Opcional"
+                                maxLength={12}
+                                disabled={camposBloqueados}
+                                readOnly={pessoaJuridica}
+                                className={
+                                    pessoaJuridica ? "bg-light" : undefined
+                                }
+                                placeholder={
+                                    pessoaJuridica
+                                        ? "ISENTO"
+                                        : "Opcional (ex.: 12.345.678-X)"
+                                }
                                 isInvalid={Boolean(errors.rg)}
                                 aria-invalid={Boolean(errors.rg)}
-                                aria-describedby={
-                                    errors.rg ? "erro-rg" : undefined
-                                }
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
+                                    !camposBloqueados ? "ajuda-rg" : undefined,
+                                    errors.rg ? "erro-rg" : undefined,
+                                )}
                                 {...register("rg")}
                             />
+                            {!camposBloqueados && (
+                                <Form.Text
+                                    id="ajuda-rg"
+                                    className="text-secondary d-block"
+                                >
+                                    {pessoaJuridica
+                                        ? "Definido automaticamente como ISENTO para Pessoa Jurídica."
+                                        : "Opcional. De 5 a 12 caracteres (dígitos, ponto, hífen e X apenas no final)."}
+                                </Form.Text>
+                            )}
                             {errors.rg && (
                                 <Form.Control.Feedback
                                     id="erro-rg"
@@ -379,22 +564,21 @@ export function NovoClientePage() {
                                 </span>
                             </Form.Label>
                             <Form.Control
-                                type="text"
-                                inputMode="numeric"
+                                type="date"
+                                min={DATA_MINIMA_ISO}
+                                max={dataMaximaHoje}
                                 autoComplete="bday"
-                                maxLength={10}
-                                placeholder="dd/mm/aaaa"
+                                disabled={camposBloqueados}
                                 required
                                 isInvalid={Boolean(errors.dataNascimento)}
                                 aria-invalid={Boolean(errors.dataNascimento)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.dataNascimento
                                         ? "erro-dataNascimento"
-                                        : undefined
-                                }
-                                {...register("dataNascimento", {
-                                    onChange: handleChangeData,
-                                })}
+                                        : undefined,
+                                )}
+                                {...register("dataNascimento")}
                             />
                             {errors.dataNascimento && (
                                 <Form.Control.Feedback
@@ -426,13 +610,16 @@ export function NovoClientePage() {
                             <Form.Control
                                 type="email"
                                 autoComplete="email"
+                                maxLength={254}
+                                disabled={camposBloqueados}
                                 placeholder="Ex.: cliente@dominio.com"
                                 required
                                 isInvalid={Boolean(errors.email)}
                                 aria-invalid={Boolean(errors.email)}
-                                aria-describedby={
-                                    errors.email ? "erro-email" : undefined
-                                }
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
+                                    errors.email ? "erro-email" : undefined,
+                                )}
                                 {...register("email")}
                             />
                             {errors.email && (
@@ -464,18 +651,22 @@ export function NovoClientePage() {
                             </Form.Label>
                             <Form.Control
                                 type="text"
-                                inputMode="decimal"
+                                inputMode="numeric"
                                 autoComplete="off"
-                                placeholder="Ex.: 72000,00"
+                                disabled={camposBloqueados}
+                                placeholder="0,00"
                                 required
                                 isInvalid={Boolean(errors.rendaAnual)}
                                 aria-invalid={Boolean(errors.rendaAnual)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.rendaAnual
                                         ? "erro-rendaAnual"
-                                        : undefined
-                                }
-                                {...register("rendaAnual")}
+                                        : undefined,
+                                )}
+                                {...register("rendaAnual", {
+                                    onChange: handleChangeMoeda,
+                                })}
                             />
                             {errors.rendaAnual && (
                                 <Form.Control.Feedback
@@ -506,18 +697,22 @@ export function NovoClientePage() {
                             </Form.Label>
                             <Form.Control
                                 type="text"
-                                inputMode="decimal"
+                                inputMode="numeric"
                                 autoComplete="off"
-                                placeholder="Ex.: 150000,00"
+                                disabled={camposBloqueados}
+                                placeholder="0,00"
                                 required
                                 isInvalid={Boolean(errors.patrimonio)}
                                 aria-invalid={Boolean(errors.patrimonio)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.patrimonio
                                         ? "erro-patrimonio"
-                                        : undefined
-                                }
-                                {...register("patrimonio")}
+                                        : undefined,
+                                )}
+                                {...register("patrimonio", {
+                                    onChange: handleChangeMoeda,
+                                })}
                             />
                             {errors.patrimonio && (
                                 <Form.Control.Feedback
@@ -548,18 +743,21 @@ export function NovoClientePage() {
                             </Form.Label>
                             <Form.Select
                                 required
+                                disabled={camposBloqueados}
                                 className={
                                     pessoaJuridica ? "bg-light" : undefined
                                 }
                                 isInvalid={Boolean(errors.estadoCivil)}
                                 aria-invalid={Boolean(errors.estadoCivil)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
+                                    pessoaJuridica
+                                        ? "ajuda-estadoCivil"
+                                        : undefined,
                                     errors.estadoCivil
                                         ? "erro-estadoCivil"
-                                        : pessoaJuridica
-                                          ? "ajuda-estadoCivil"
-                                          : undefined
-                                }
+                                        : undefined,
+                                )}
                                 {...register("estadoCivil")}
                             >
                                 {pessoaJuridica ? (
@@ -617,13 +815,15 @@ export function NovoClientePage() {
                             </Form.Label>
                             <Form.Select
                                 required
+                                disabled={camposBloqueados}
                                 isInvalid={Boolean(errors.codigoAgencia)}
                                 aria-invalid={Boolean(errors.codigoAgencia)}
-                                aria-describedby={
+                                aria-describedby={combinarIdsDescricao(
+                                    idAvisoBloqueio,
                                     errors.codigoAgencia
                                         ? "erro-codigoAgencia"
-                                        : undefined
-                                }
+                                        : undefined,
+                                )}
                                 {...register("codigoAgencia")}
                             >
                                 <option value="">
@@ -649,48 +849,302 @@ export function NovoClientePage() {
                             )}
                         </Form.Group>
                     </Col>
-
-                    {/* Endereço */}
-                    <Col xs={12}>
-                        <Form.Group controlId="campo-endereco">
-                            <Form.Label
-                                className="small text-uppercase fw-semibold"
-                                style={{ color: "var(--cor-primaria)" }}
-                            >
-                                Endereço completo{" "}
-                                <span
-                                    className="text-danger"
-                                    aria-hidden="true"
-                                >
-                                    *
-                                </span>
-                            </Form.Label>
-                            <Form.Control
-                                type="text"
-                                autoComplete="street-address"
-                                placeholder="Ex.: Av. Vitória, 1000 - Centro, Vitória/ES"
-                                required
-                                isInvalid={Boolean(errors.endereco)}
-                                aria-invalid={Boolean(errors.endereco)}
-                                aria-describedby={
-                                    errors.endereco
-                                        ? "erro-endereco"
-                                        : undefined
-                                }
-                                {...register("endereco")}
-                            />
-                            {errors.endereco && (
-                                <Form.Control.Feedback
-                                    id="erro-endereco"
-                                    type="invalid"
-                                    className="d-block"
-                                >
-                                    {errors.endereco.message}
-                                </Form.Control.Feedback>
-                            )}
-                        </Form.Group>
-                    </Col>
                 </Row>
+
+                <fieldset className="border rounded-2 p-3 mt-4">
+                    <legend
+                        className="float-none w-auto px-2 small text-uppercase fw-bold mb-0"
+                        style={{ color: "var(--cor-primaria)" }}
+                    >
+                        Endereço
+                    </legend>
+
+                    <Row className="g-3">
+                        {/* 1º Campo do endereço: UF */}
+                        <Col xs={12} sm={4} md={4}>
+                            <Form.Group controlId="campo-uf">
+                                <Form.Label
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    UF{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Form.Select
+                                    required
+                                    disabled={camposBloqueados}
+                                    isInvalid={Boolean(errors.uf)}
+                                    aria-invalid={Boolean(errors.uf)}
+                                    aria-describedby={combinarIdsDescricao(
+                                        idAvisoBloqueio,
+                                        errors.uf ? "erro-uf" : undefined,
+                                    )}
+                                    {...register("uf", {
+                                        onChange: handleChangeUf,
+                                    })}
+                                >
+                                    <option value="">Selecione...</option>
+                                    {UFS_BRASIL.map((uf) => (
+                                        <option key={uf.sigla} value={uf.sigla}>
+                                            {uf.sigla} — {uf.nome}
+                                        </option>
+                                    ))}
+                                </Form.Select>
+                                {errors.uf && (
+                                    <Form.Control.Feedback
+                                        id="erro-uf"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.uf.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+
+                        {/* 2º Campo do endereço: Cidade pesquisável carregada sob demanda */}
+                        <Col xs={12} sm={8} md={8}>
+                            <Form.Group>
+                                <Form.Label
+                                    htmlFor="campo-cidade"
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    Cidade{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Controller
+                                    name="cidade"
+                                    control={control}
+                                    render={({ field }) => (
+                                        <CampoCidadePesquisavel
+                                            id="campo-cidade"
+                                            value={field.value}
+                                            onChange={field.onChange}
+                                            onBlur={field.onBlur}
+                                            inputRef={field.ref}
+                                            municipios={municipiosDaUf}
+                                            disabled={cidadeDesabilitada}
+                                            carregando={carregandoMunicipios}
+                                            isInvalid={Boolean(errors.cidade)}
+                                            ariaDescribedBy={combinarIdsDescricao(
+                                                idAvisoBloqueio,
+                                                "ajuda-cidade",
+                                                erroMunicipios
+                                                    ? "erro-carregamento-municipios"
+                                                    : undefined,
+                                                errors.cidade
+                                                    ? "erro-cidade"
+                                                    : undefined,
+                                            )}
+                                            placeholder={
+                                                !ufSelecionada
+                                                    ? "Escolha a UF primeiro"
+                                                    : carregandoMunicipios
+                                                      ? "Carregando municípios..."
+                                                      : "Digite para buscar a cidade"
+                                            }
+                                        />
+                                    )}
+                                />
+                                <Form.Text
+                                    id="ajuda-cidade"
+                                    className="text-secondary d-block"
+                                >
+                                    {!ufSelecionada
+                                        ? "Selecione uma UF para liberar os municípios."
+                                        : carregandoMunicipios
+                                          ? "Carregando municípios do IBGE..."
+                                          : "Digite para filtrar e use as setas ou clique para escolher."}
+                                </Form.Text>
+                                {erroMunicipios && (
+                                    <div
+                                        id="erro-carregamento-municipios"
+                                        role="alert"
+                                        className="small text-danger mt-1 d-flex flex-wrap align-items-center gap-2"
+                                    >
+                                        <span>{erroMunicipios}</span>
+                                        <Button
+                                            type="button"
+                                            variant="link"
+                                            size="sm"
+                                            className="p-0 fw-semibold"
+                                            onClick={
+                                                handleTentarNovamenteMunicipios
+                                            }
+                                        >
+                                            Tentar novamente
+                                        </Button>
+                                    </div>
+                                )}
+                                {errors.cidade && (
+                                    <Form.Control.Feedback
+                                        id="erro-cidade"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.cidade.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+
+                        {/* 3º Campo do endereço: Tipo de logradouro */}
+                        <Col xs={12} sm={5} md={3}>
+                            <Form.Group controlId="campo-tipo-logradouro">
+                                <Form.Label
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    Tipo{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Form.Select
+                                    required
+                                    disabled={camposBloqueados}
+                                    isInvalid={Boolean(errors.tipoLogradouro)}
+                                    aria-invalid={Boolean(
+                                        errors.tipoLogradouro,
+                                    )}
+                                    aria-describedby={combinarIdsDescricao(
+                                        idAvisoBloqueio,
+                                        errors.tipoLogradouro
+                                            ? "erro-tipoLogradouro"
+                                            : undefined,
+                                    )}
+                                    {...register("tipoLogradouro")}
+                                >
+                                    <option value="">Selecione...</option>
+                                    {TIPOS_LOGRADOURO.map((item) => (
+                                        <option
+                                            key={item.valor}
+                                            value={item.valor}
+                                        >
+                                            {item.rotulo}
+                                        </option>
+                                    ))}
+                                </Form.Select>
+                                {errors.tipoLogradouro && (
+                                    <Form.Control.Feedback
+                                        id="erro-tipoLogradouro"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.tipoLogradouro.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+
+                        {/* 4º Campo do endereço: Nome do logradouro */}
+                        <Col xs={12} sm={7} md={6}>
+                            <Form.Group controlId="campo-logradouro">
+                                <Form.Label
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    Logradouro{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Form.Control
+                                    type="text"
+                                    maxLength={100}
+                                    disabled={camposBloqueados}
+                                    placeholder="Ex.: das Flores ou Paulista"
+                                    required
+                                    isInvalid={Boolean(errors.logradouro)}
+                                    aria-invalid={Boolean(errors.logradouro)}
+                                    aria-describedby={combinarIdsDescricao(
+                                        idAvisoBloqueio,
+                                        errors.logradouro
+                                            ? "erro-logradouro"
+                                            : undefined,
+                                    )}
+                                    {...register("logradouro")}
+                                />
+                                {errors.logradouro && (
+                                    <Form.Control.Feedback
+                                        id="erro-logradouro"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.logradouro.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+
+                        {/* 5º Campo do endereço: Número */}
+                        <Col xs={12} md={3}>
+                            <Form.Group controlId="campo-numero">
+                                <Form.Label
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    Número{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Form.Control
+                                    type="text"
+                                    maxLength={6}
+                                    disabled={camposBloqueados}
+                                    placeholder="Ex.: 123 ou 42B"
+                                    required
+                                    isInvalid={Boolean(errors.numero)}
+                                    aria-invalid={Boolean(errors.numero)}
+                                    aria-describedby={combinarIdsDescricao(
+                                        idAvisoBloqueio,
+                                        "ajuda-numero",
+                                        errors.numero
+                                            ? "erro-numero"
+                                            : undefined,
+                                    )}
+                                    {...register("numero")}
+                                />
+                                <Form.Text
+                                    id="ajuda-numero"
+                                    className="text-secondary d-block"
+                                >
+                                    1 a 6 caracteres, começando por dígito.
+                                </Form.Text>
+                                {errors.numero && (
+                                    <Form.Control.Feedback
+                                        id="erro-numero"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.numero.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+                    </Row>
+                </fieldset>
 
                 <div
                     className="rounded-2 border bg-light px-3 py-2 mt-4 small"
@@ -705,7 +1159,8 @@ export function NovoClientePage() {
                         type="submit"
                         variant="primary"
                         className="fw-semibold"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || camposBloqueados}
+                        aria-describedby={idAvisoBloqueio}
                     >
                         {isSubmitting ? "Cadastrando..." : "Cadastrar cliente"}
                     </Button>

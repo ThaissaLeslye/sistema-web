@@ -1,6 +1,8 @@
 import type { TipoContaNormalizado } from "../types/banking";
 import { extrairDigitos } from "./normalizadores";
 
+const LIMITE_DIGITOS_MOEDA = 12;
+
 const FORMATADOR_BRL = new Intl.NumberFormat("pt-BR", {
     style: "currency",
     currency: "BRL",
@@ -80,4 +82,27 @@ export function aplicarMascaraData(valor: string): string {
         return `${digitos.slice(0, 2)}/${digitos.slice(2)}`;
     }
     return `${digitos.slice(0, 2)}/${digitos.slice(2, 4)}/${digitos.slice(4)}`;
+}
+
+// Aplica máscara monetária da direita para a esquerda com 2 casas decimais e separador de milhar (ex.: "12345" -> "123,45")
+export function aplicarMascaraMoeda(valor: string): string {
+    const apenasDigitos = extrairDigitos(valor);
+
+    if (apenasDigitos.length === 0) {
+        return "";
+    }
+
+    const digitosSignificativos = (
+        apenasDigitos.replace(/^0+/, "") || "0"
+    ).slice(0, LIMITE_DIGITOS_MOEDA);
+
+    const centavosPreenchidos = digitosSignificativos.padStart(3, "0");
+    const parteInteiraBruta = centavosPreenchidos.slice(0, -2);
+    const parteDecimal = centavosPreenchidos.slice(-2);
+    const parteInteiraFormatada = parteInteiraBruta.replace(
+        /\B(?=(\d{3})+(?!\d))/g,
+        ".",
+    );
+
+    return `${parteInteiraFormatada},${parteDecimal}`;
 }

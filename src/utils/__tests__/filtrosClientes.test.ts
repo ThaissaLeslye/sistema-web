@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Cliente } from "../types/banking";
+import type { Cliente } from "../../types/banking";
 import {
     extrairDigitos,
     filtrarClientes,
     normalizarTextoBusca,
-} from "./filtrosClientes";
+} from "../filtrosClientes";
 
 const CLIENTES_MOCK: readonly Cliente[] = [
     {

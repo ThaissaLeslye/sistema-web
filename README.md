@@ -1,68 +1,86 @@
 # Sistema Web — Gestão de Clientes
 
-Aplicação web desenvolvida em **React**, **TypeScript (modo estrito)**, **Vite**, **Bootstrap 5 (React-Bootstrap)**, **React Router**, **React Hook Form** e **Zod** para consulta de clientes, contas bancárias, agências e cadastro em memória a partir de dados consumidos em tempo de execução via Google Sheets (CSV).
+Sistema web desenvolvido para o **Teste Prático — Estágio Banestes 2027**, com o objetivo de exibir informações de clientes, contas bancárias e agências de um banco fictício a partir de dados consumidos em tempo de execução, além de permitir o cadastro de novos clientes em memória.
 
-[**Acesse aqui a aplicação publicada!**](https://sistema-web-teste-pratico.vercel.app)
+🔗 **Aplicação publicada:** [sistema-web-teste-pratico.vercel.app](https://sistema-web-teste-pratico.vercel.app)
 
-## Arquitetura e Organização de Pastas
+## Stack Principal
+
+- **Core:** React 19, TypeScript (`strict: true` + `noUncheckedIndexedAccess`), Vite
+- **UI e Roteamento:** Bootstrap 5 (`react-bootstrap`), CSS Custom Properties, React Router (`lazy` + `Suspense`)
+- **Formulário e Dados:** React Hook Form, Zod, PapaParse (CSV)
+- **Qualidade:** Vitest (8 suítes unitárias) e ESLint
+
+---
+
+## Atendimento aos Requisitos
+
+| Req.         | Critério                              | Como foi implementado                                                                                                                                                                                                                                                                                                              |
+| :----------- | :------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1**        | Consumo via HTTP da URL fornecida     | `fetch()` em paralelo (`Promise.all`) das abas `clientes`, `contas` e `agencias` com parsing via PapaParse (`src/services/planilhaService.ts`).                                                                                                                                                                                    |
+| **2**        | Listagem com dados essenciais         | Tabela semântica exibindo Nome, CPF/CNPJ formatado, E-mail, Agência, Estado Civil e ação de detalhes (`src/components/TabelaClientes.tsx`).                                                                                                                                                                                        |
+| **3**        | Filtro / busca por nome e CPF/CNPJ    | Estado derivado imutável em `src/utils/filtrosClientes.ts`: ignora acentos/caixa no nome (`NFD`) e compara apenas dígitos no documento.                                                                                                                                                                                            |
+| **4**        | Paginação (máx. 10 por página)        | Paginação client-side em blocos de 10 registros (`ITENS_POR_PAGINA = 10`) com reset automático para a página 1 ao filtrar (`src/pages/ClientesPage.tsx`).                                                                                                                                                                          |
+| **5, 6 e 7** | Detalhes do cliente, contas e agência | Rota `/clientes/:id` com ficha cadastral completa (`<dl>`), cartão da agência (vínculo por `codigoAgencia`) e tabela de contas (vínculo por dígitos do CPF/CNPJ) (`src/pages/ClienteDetalhePage.tsx`).                                                                                                                             |
+| **8**        | Cadastro em memória validado          | Formulário em `/clientes/novo` com **React Hook Form + Zod**, validação de CPF/CNPJ (Módulo 11 + unicidade), adaptação PF/PJ (RG `ISENTO` e Estado Civil `Não Possui` para CNPJ), máscara monetária BRL, endereço estruturado com municípios do IBGE e `id` sequencial (`CLI-XXX`) salvo em memória no topo da lista até o reload. |
+| **9 e 10**   | Design, usabilidade e UX              | Tema institucional via sobrescrita de variáveis CSS do Bootstrap (`src/index.css`), estados explícitos de carregamento/erro/vazio, feedback pós-cadastro com link direto e desbloqueio progressivo do formulário após identificar CPF ou CNPJ.                                                                                     |
+| **11 e 12**  | Código limpo e TypeScript estrito     | Separação por responsabilidades, funções puras testadas em `src/utils/__tests__/`, zero uso de `any` ou `as`, _Discriminated Unions_ (`EstadoRequisicao<T>`) e _Type Guards_.                                                                                                                                                      |
+| **13**       | Responsividade                        | Grid responsivo do Bootstrap 5, barra de navegação colapsável (`Navbar`) e tabelas com rolagem horizontal em telas menores.                                                                                                                                                                                                        |
+| **14**       | Acessibilidade (WCAG)                 | `lang="pt-BR"`, _skip link_, foco visível (`:focus-visible`), landmarks semânticos, `aria-live="polite"` para contagens/status, `aria-describedby` em erros de formulário e combobox de cidades navegável por teclado (`CampoCidadePesquisavel.tsx`).                                                                              |
+
+---
+
+## Rotas da Aplicação
+
+Configurada como SPA com fallback de rotas em `vercel.json` (`/(.*) -> /index.html`). Telas secundárias usam _code splitting_ via `React.lazy`.
+
+| Rota             | Página                | Responsabilidade                                                      |
+| :--------------- | :-------------------- | :-------------------------------------------------------------------- |
+| `/`              | `ClientesPage`        | Listagem paginada (10/pág), busca em tempo real e acesso aos detalhes |
+| `/clientes/novo` | `NovoClientePage`     | Cadastro validado de clientes (PF/PJ) em memória                      |
+| `/clientes/:id`  | `ClienteDetalhePage`  | Ficha cadastral completa, agência vinculada e contas bancárias        |
+| `*`              | `PaginaNaoEncontrada` | Fallback 404 para rotas inexistentes                                  |
+
+---
+
+## Estrutura do Projeto
 
 ```text
+public/dados/     # Base estática de municípios por UF (IBGE), carregada sob demanda
+scripts/          # Script único de geração do JSON de municípios via API do IBGE
 src/
-├── components/   # Componentes reutilizáveis de layout, listagem e resiliência (ErrorBoundary, LayoutPrincipal, TabelaClientes)
-├── config/       # Constantes imutáveis de configuração (URLs das abas CSV)
-├── context/      # Estado global em memória acima das rotas (DadosBancariosContext e DadosBancariosProvider)
-├── hooks/        # Custom hooks para consumo seguro do contexto de dados (useDadosBancarios)
-├── pages/        # Telas roteadas da aplicação (ClientesPage, ClienteDetalhePage com ficha/agência/contas, NovoClientePage com cadastro em memória, PaginaNaoEncontrada)
-├── services/     # Comunicação HTTP (Fetch API) e leitura tipada das abas CSV
-├── types/        # Contratos TypeScript estritos do domínio bancário
-└── utils/        # Funções puras de normalização, validação (Zod), filtragem de busca, vínculos relacionais, máscaras, formatadores e testes unitários (Vitest)
-
+├── components/   # LayoutPrincipal, TabelaClientes, CampoCidadePesquisavel, ErrorBoundary
+├── config/       # URLs das abas CSV da planilha (sheets.ts)
+├── context/      # DadosBancariosProvider (carga única acima das rotas + cadastro em sessão)
+├── hooks/        # useDadosBancarios
+├── pages/        # ClientesPage, ClienteDetalhePage, NovoClientePage, PaginaNaoEncontrada
+├── services/     # planilhaService (CSV) e municipiosService (cache em memória + type guard)
+├── types/        # Contratos de domínio (Cliente, Conta, Agencia, EstadoRequisicao)
+└── utils/        # Normalizadores, schema Zod, validações (CPF/CNPJ/endereço), filtros, formatadores e __tests__/ (Vitest)
 ```
 
-## Interface, Tema e Roteamento SPA
+## Tratamento de Dados e Decisões Técnicas
 
-- **Bootstrap 5 + React-Bootstrap:** Utilizado para estruturação de grid responsivo, barra de navegação colapsável (`Navbar`), tabela responsiva (`Table`) e paginação (`Pagination`) sem depender do bundle JavaScript imperativo do Bootstrap (`bootstrap.bundle.min.js`), mantendo o controle de estado 100% declarativo no React.
-- **Customização de Tema via Cascata CSS (`src/index.css`):** O CSS base do Bootstrap é importado antes de `src/index.css` em `src/main.tsx`, permitindo sobrescrever variáveis nativas (`--bs-primary`, `--bs-body-bg`, `--bs-border-color`, `--bs-btn-*`) com os tokens institucionais do projeto sem editar arquivos da biblioteca nem recorrer a `!important`.
-- **Estado Global e Vínculos Relacionais (`src/context/` e `src/utils/detalhesCliente.ts`):** O carregamento das três planilhas ocorre uma única vez no `DadosBancariosProvider` posicionado acima de `<Routes>`, evitando requisições repetidas durante a navegação. Na tela de detalhes, funções puras realizam o cruzamento entre cliente, contas (comparando apenas dígitos puros do CPF/CNPJ) e agência (pelo código numérico), aplicando formatação monetária (`BRL`), datas locais e fallbacks explícitos (`"Não informado"`).
-- **Busca e Paginação Derivadas (`src/utils/filtrosClientes.ts` e `src/pages/ClientesPage.tsx`):**
-- **Filtragem Imutável:** A busca é calculada como estado derivado durante a renderização sem mutar a lista original carregada da planilha. Nomes são comparados via normalização Unicode (`NFD`) ignorando acentos e maiúsculas/minúsculas; documentos são comparados apenas pelos dígitos (`\D`), exigindo ao menos um dígito no termo (`termoDigitos.length > 0`) para evitar falsos positivos.
-- **Paginação e Acessibilidade:** Os resultados filtrados são paginados em blocos de até 10 clientes (`ITENS_POR_PAGINA = 10`) com redefinição automática para a página `1` ao alterar a busca, tratamento explícito de busca sem correspondência (`Limpar busca` com retorno de foco ao campo), anúncio dinâmico de contagem (`role="status"` e `aria-live="polite"`) e links de ação individualizados (`aria-label`) para acesso aos detalhes de cada cliente.
+Em vez de mascarar dados ausentes ou corrompidos com valores fictícios, a camada de normalização (`src/utils/normalizadores.ts`) preserva a integridade do domínio usando `undefined` ou `"Não Informado"`:
 
-- **Cadastro em Memória e Validação (`src/utils/clienteSchema.ts`, `src/context/DadosBancariosProvider.tsx` e `src/pages/NovoClientePage.tsx`):** O formulário utiliza **React Hook Form** integrado a um esquema **Zod** puro (`criarEsquemaNovoCliente`), validando tamanho (11 ou 14 dígitos) e unicidade de CPF/CNPJ, data não futura, valores financeiros não negativos com suporte a vírgula decimal, adaptação automática para Pessoa Jurídica (rótulo `"Data de abertura"` e estado civil fixado em `"Não Possui"` para CNPJ de 14 dígitos) e seleção de agência existente. Os novos clientes recebem `id` gerado no navegador via `crypto.randomUUID()`, permanecem no topo da listagem até o recarregamento da página e exibem confirmação nominal com link direto para os detalhes.
-- **Roteamento no Cliente e Fallback SPA (`vercel.json`):** A navegação entre telas ocorre sem recarregamento de página via `react-router-dom`, apoiada pela regra de _rewrite_ (`/(.*) -> /index.html`) na hospedagem para evitar erros HTTP 404 ao acessar ou recarregar rotas internas diretamente.
+| Origem               | Anomalia / Cenário                                                           | Tratamento                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clientes`           | 14 colunas vazias sem cabeçalho ao final das linhas CSV                      | Ignoradas via `Papa.parse` (`header: true`, `skipEmptyLines: "greedy"`).                                                                            |
+| `dataNascimento`     | Datas ISO recuam 1 dia em UTC-3; datas impossíveis sofrem _rollover_         | Parse via regex para `Date` local com verificação real de calendário.                                                                               |
+| `estadoCivil`        | Registro PJ (`CLI-004`) veio como `"Casado"`; células PF podem vir inválidas | CNPJ (14 dígitos) recebe `"Não Possui"`; PF inválido recebe `"Não Informado"`.                                                                      |
+| `cpfCnpj` / `contas` | Vínculos e buscas podem misturar dígitos com pontuação (`.`, `-`, `/`)       | Armazenamento e cruzamento feitos apenas com dígitos; máscara aplicada só na UI.                                                                    |
+| Valores numéricos    | Chegam como texto (`.` ou `,`) e podem vir vazios                            | Conversão validada com `Number.isFinite`; ausência vira `undefined` (nunca `0`).                                                                    |
+| Municípios (IBGE)    | Evitar chamadas externas repetidas ao trocar de UF no cadastro               | JSON estático gerado via API de Localidades do IBGE (nov/2026) por `scripts/gerar-municipios-ibge.mjs` e carregado sob demanda com cache em sessão. |
 
-| Rota             | Página                | Responsabilidade                                                                                      |
-| ---------------- | --------------------- | ----------------------------------------------------------------------------------------------------- |
-| `/`              | `ClientesPage`        | Listagem paginada (10 por página), busca em tempo real por nome ou CPF/CNPJ e acesso aos detalhes     |
-| `/clientes/novo` | `NovoClientePage`     | Formulário acessível de cadastro de novos clientes em memória com validação via React Hook Form + Zod |
-| `/clientes/:id`  | `ClienteDetalhePage`  | Ficha cadastral completa, dados da agência vinculada e tabela de contas bancárias do cliente          |
-| `*`              | `PaginaNaoEncontrada` | Tela de fallback (404) para rotas inexistentes                                                        |
+---
 
-## Camada de Dados CSV e Matriz de Anomalias
+## Versionamento
 
-Os dados são consumidos em tempo de execução via `fetch()` + `Response.text()` e processados com **PapaParse** (`header: true`, `skipEmptyLines: 'greedy'`) combinado com funções puras em `src/utils/normalizadores.ts`:
+Fluxo baseado em **Git Flow simplificado**:
 
-- **Separação entre Armazenamento e Exibição (`src/utils/formatadores.ts`):** Identificadores (`cpfCnpj`) são mantidos apenas com dígitos puros nos objetos de domínio para garantir integridade relacional entre clientes e contas; a formatação visual é aplicada exclusivamente na camada de interface.
-- **Recusa a Dados Fabricados (`src/types/banking.ts` e `src/utils/normalizadores.ts`):** Em domínio bancário, células ausentes ou corrompidas não devem ser mascaradas por valores válidos fictícios (como assumir `"Solteiro"`, `"corrente"` ou `0`). Valores inválidos são explicitamente marcados como `"Não Informado"` ou `undefined` e cobertos por testes unitários em `src/utils/normalizadores.test.ts`, `src/utils/filtrosClientes.test.ts`, `src/utils/detalhesCliente.test.ts` e `src/utils/clienteSchema.test.ts`.
-
-### Matriz de Anomalias e Decisões Técnicas
-
-| Aba / Campo                      | Anomalia Identificada na Inspeção                                                                                                                | Decisão de Normalização                                                                                                                                                |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `clientes` (colunas finais)      | Presença de 14 colunas vazias sem título ao final de todas as linhas (`"",""`...)                                                                | `Papa.parse` com `header: true` mapeia apenas cabeçalhos nomeados; colunas sem chave são ignoradas na normalização                                                     |
-| `clientes.dataNascimento`        | Datas entregues como string ISO (`"1990-05-14"`); `new Date(iso)` recua 1 dia no fuso UTC-3 e datas impossíveis (ex.: `31/02`) sofrem _rollover_ | `normalizarData()` extrai ano, mês e dia via regex, instancia `new Date(ano, mes - 1, dia)` localmente e valida o calendário, retornando `undefined` se inválida       |
-| `clientes.nomeSocial` / `rg`     | Campos opcionais ausentes vêm como string vazia `""` (ou `"ISENTO"` no RG de PJ)                                                                 | `normalizarTextoVazio()` converte strings vazias ou só com espaços em `undefined`                                                                                      |
-| `clientes.estadoCivil` (PJ e PF) | Registro PJ (`CLI-004`, CNPJ `12345678000199`) veio como `"Casado"` e células de PF podem vir vazias ou fora do domínio                          | `ehPessoaJuridica()` detecta 14 dígitos e atribui `"Não Possui"`; para PF, valida contra `EstadoCivilPessoaFisica` e marca `"Não Informado"` sem inventar estado civil |
-| `contas.tipo`                    | Eventuais valores vazios ou fora de `"corrente"` / `"poupanca"` na planilha                                                                      | `normalizarTipoConta()` aceita apenas os literais válidos e marca `"Não Informado"` para entradas desconhecidas                                                        |
-| `cpfCnpj` e `cpfCnpjCliente`     | Chaves de vínculo sem máscara (`"11122233344"`), mas buscas do usuário podem conter `.`, `-` e `/`                                               | `extrairDigitos()` remove caracteres não numéricos (`\D`) para garantir comparação e relacionamento consistentes                                                       |
-| Campos numéricos e códigos       | Valores financeiros (`"4250.75"`) e `codigoAgencia` (`"1001"`) chegam como texto e podem vir vazios ou ilegíveis                                 | `normalizarNumero()` suporta ponto ou vírgula decimal e retorna `undefined` quando vazio ou não numérico (`Number.isFinite`), evitando confundir ausência com `0`      |
-| Registros incompletos            | Eventuais linhas em branco ou sem identificadores essenciais                                                                                     | Registros sem `id`, `nome` ou `cpfCnpj` (ou `codigo <= 0` em agências) são descartados (`null`) antes de chegar à UI                                                   |
-
-## Fluxo de Versionamento (Git Flow)
-
-- **`main`:** Branch de produção estável (base do deploy contínuo).
-- **`develop`:** Branch de integração contínua das funcionalidades.
-- **`feature/*`:** Branches isoladas por entrega, integradas à `develop` sequencialmente via Pull Request sem avanço rápido (`--no-ff`) para rastreabilidade completa do histórico.
+- `main`: produção (deploy automático na Vercel).
+- `develop`: integração contínua.
+- `feature/*`: entregas isoladas integradas via Pull Request com merge commit (`--no-ff`).
 
 ## Como Executar Localmente
 
@@ -72,7 +90,7 @@ npm run dev
 
 ```
 
-Para executar a suíte de testes unitários, validação de tipagem e build de produção:
+Validação de testes, lint e build de produção:
 
 ```bash
 npm test

@@ -9,7 +9,7 @@ import {
     normalizarEstadoCivil,
     normalizarNumero,
     normalizarTipoConta,
-} from "./normalizadores";
+} from "../normalizadores";
 
 describe("normalizadores de domínio bancário", () => {
     it("converte datas ISO e brasileiras no horário local sem recuo de fuso", () => {
