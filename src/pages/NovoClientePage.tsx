@@ -1,14 +1,23 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMemo, type ChangeEvent } from "react";
+import { useMemo, useState, type ChangeEvent } from "react";
 import { Alert, Button, Col, Form, InputGroup, Row } from "react-bootstrap";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
+import { CampoCidadePesquisavel } from "../components/CampoCidadePesquisavel";
 import { useDadosBancarios } from "../hooks/useDadosBancarios";
+import { carregarMunicipiosPorUf } from "../services/municipiosService";
+import type { EstadoRequisicao } from "../types/banking";
 import {
     criarEsquemaNovoCliente,
     type NovoClienteFormInput,
     type NovoClienteFormOutput,
 } from "../utils/clienteSchema";
+import {
+    TIPOS_LOGRADOURO,
+    UFS_BRASIL,
+    isUfValida,
+    type SiglaUf,
+} from "../utils/endereco";
 import {
     aplicarMascaraCpfCnpj,
     aplicarMascaraData,
@@ -46,19 +55,31 @@ export function NovoClientePage() {
     const { estado, clientes, agencias, adicionarCliente, recarregar } =
         useDadosBancarios();
 
+    const [estadoMunicipios, setEstadoMunicipios] = useState<
+        EstadoRequisicao<readonly string[]>
+    >({ status: "idle" });
+
+    const municipiosDaUf = useMemo(
+        () =>
+            estadoMunicipios.status === "success" ? estadoMunicipios.dados : [],
+        [estadoMunicipios],
+    );
+
     const esquema = useMemo(
         () =>
             criarEsquemaNovoCliente({
                 clientesExistentes: clientes,
                 agenciasDisponiveis: agencias,
+                municipiosDaUf,
             }),
-        [clientes, agencias],
+        [clientes, agencias, municipiosDaUf],
     );
 
     const {
         register,
         handleSubmit,
         control,
+        getValues,
         setValue,
         formState: { errors, isSubmitting, submitCount },
     } = useForm<NovoClienteFormInput, unknown, NovoClienteFormOutput>({
@@ -70,7 +91,12 @@ export function NovoClientePage() {
             rg: "",
             dataNascimento: "",
             email: "",
-            endereco: "",
+            uf: "",
+            cidade: "",
+            bairro: "",
+            tipoLogradouro: "",
+            logradouro: "",
+            numero: "",
             rendaAnual: "",
             patrimonio: "",
             estadoCivil: "",
@@ -84,6 +110,12 @@ export function NovoClientePage() {
         defaultValue: "",
     });
 
+    const ufAtual = useWatch({
+        control,
+        name: "uf",
+        defaultValue: "",
+    });
+
     const tipoPessoa = derivarTipoPessoa(documentoAtual);
     const pessoaJuridica = tipoPessoa === "juridica";
     const camposBloqueados = tipoPessoa === "indefinido";
@@ -91,6 +123,57 @@ export function NovoClientePage() {
         ? "aviso-campos-bloqueados"
         : undefined;
     const possuiErros = submitCount > 0 && Object.keys(errors).length > 0;
+
+    const ufSelecionada = isUfValida(ufAtual) ? ufAtual : undefined;
+    const carregandoMunicipios = estadoMunicipios.status === "loading";
+    const erroMunicipios =
+        estadoMunicipios.status === "error"
+            ? estadoMunicipios.mensagem
+            : undefined;
+    const cidadeDesabilitada =
+        camposBloqueados ||
+        !ufSelecionada ||
+        carregandoMunicipios ||
+        Boolean(erroMunicipios);
+
+    const carregarMunicipiosDaUf = (ufAlvo: SiglaUf): void => {
+        setEstadoMunicipios({ status: "loading" });
+
+        void carregarMunicipiosPorUf(ufAlvo)
+            .then((municipios) => {
+                if (getValues("uf").trim().toUpperCase() !== ufAlvo) {
+                    return;
+                }
+                setEstadoMunicipios({ status: "success", dados: municipios });
+            })
+            .catch((erro: unknown) => {
+                if (getValues("uf").trim().toUpperCase() !== ufAlvo) {
+                    return;
+                }
+                const mensagem =
+                    erro instanceof Error
+                        ? erro.message
+                        : "Não foi possível carregar os municípios desta UF.";
+                setEstadoMunicipios({ status: "error", mensagem });
+            });
+    };
+
+    const handleChangeUf = (evento: ChangeEvent<HTMLSelectElement>): void => {
+        const ufLimpa = evento.target.value.trim().toUpperCase();
+        setValue("cidade", "", { shouldValidate: false });
+
+        if (isUfValida(ufLimpa)) {
+            carregarMunicipiosDaUf(ufLimpa);
+        } else {
+            setEstadoMunicipios({ status: "idle" });
+        }
+    };
+
+    const handleTentarNovamenteMunicipios = (): void => {
+        if (ufSelecionada) {
+            carregarMunicipiosDaUf(ufSelecionada);
+        }
+    };
 
     const handleChangeDocumento = (
         evento: ChangeEvent<HTMLInputElement>,
@@ -761,50 +844,349 @@ export function NovoClientePage() {
                             )}
                         </Form.Group>
                     </Col>
-
-                    {/* Endereço */}
-                    <Col xs={12}>
-                        <Form.Group controlId="campo-endereco">
-                            <Form.Label
-                                className="small text-uppercase fw-semibold"
-                                style={{ color: "var(--cor-primaria)" }}
-                            >
-                                Endereço completo{" "}
-                                <span
-                                    className="text-danger"
-                                    aria-hidden="true"
-                                >
-                                    *
-                                </span>
-                            </Form.Label>
-                            <Form.Control
-                                type="text"
-                                autoComplete="street-address"
-                                disabled={camposBloqueados}
-                                placeholder="Ex.: Av. Vitória, 1000 - Centro, Vitória/ES"
-                                required
-                                isInvalid={Boolean(errors.endereco)}
-                                aria-invalid={Boolean(errors.endereco)}
-                                aria-describedby={combinarIdsDescricao(
-                                    idAvisoBloqueio,
-                                    errors.endereco
-                                        ? "erro-endereco"
-                                        : undefined,
-                                )}
-                                {...register("endereco")}
-                            />
-                            {errors.endereco && (
-                                <Form.Control.Feedback
-                                    id="erro-endereco"
-                                    type="invalid"
-                                    className="d-block"
-                                >
-                                    {errors.endereco.message}
-                                </Form.Control.Feedback>
-                            )}
-                        </Form.Group>
-                    </Col>
                 </Row>
+
+                {/* ALTERADO: Substitui o campo único de endereço por um fieldset estruturado (UF -> Cidade pesquisável -> Bairro, Tipo, Logradouro e Número)
+                 - Um único Form.Control para endereco livre
+                 - Seis campos estruturados com carregamento sob demanda do IBGE e composição pura no Zod
+                 */}
+                <fieldset className="border rounded-2 p-3 mt-4">
+                    <legend
+                        className="float-none w-auto px-2 small text-uppercase fw-bold mb-0"
+                        style={{ color: "var(--cor-primaria)" }}
+                    >
+                        Endereço
+                    </legend>
+
+                    <Row className="g-3">
+                        {/* 1º Campo do endereço: UF */}
+                        <Col xs={12} sm={4} md={3}>
+                            <Form.Group controlId="campo-uf">
+                                <Form.Label
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    UF{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Form.Select
+                                    required
+                                    disabled={camposBloqueados}
+                                    isInvalid={Boolean(errors.uf)}
+                                    aria-invalid={Boolean(errors.uf)}
+                                    aria-describedby={combinarIdsDescricao(
+                                        idAvisoBloqueio,
+                                        errors.uf ? "erro-uf" : undefined,
+                                    )}
+                                    {...register("uf", {
+                                        onChange: handleChangeUf,
+                                    })}
+                                >
+                                    <option value="">Selecione...</option>
+                                    {UFS_BRASIL.map((uf) => (
+                                        <option key={uf.sigla} value={uf.sigla}>
+                                            {uf.sigla} — {uf.nome}
+                                        </option>
+                                    ))}
+                                </Form.Select>
+                                {errors.uf && (
+                                    <Form.Control.Feedback
+                                        id="erro-uf"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.uf.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+
+                        {/* 2º Campo do endereço: Cidade pesquisável carregada sob demanda */}
+                        <Col xs={12} sm={8} md={5}>
+                            <Form.Group>
+                                <Form.Label
+                                    htmlFor="campo-cidade"
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    Cidade{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Controller
+                                    name="cidade"
+                                    control={control}
+                                    render={({ field }) => (
+                                        <CampoCidadePesquisavel
+                                            id="campo-cidade"
+                                            value={field.value}
+                                            onChange={field.onChange}
+                                            onBlur={field.onBlur}
+                                            inputRef={field.ref}
+                                            municipios={municipiosDaUf}
+                                            disabled={cidadeDesabilitada}
+                                            carregando={carregandoMunicipios}
+                                            isInvalid={Boolean(errors.cidade)}
+                                            ariaDescribedBy={combinarIdsDescricao(
+                                                idAvisoBloqueio,
+                                                "ajuda-cidade",
+                                                erroMunicipios
+                                                    ? "erro-carregamento-municipios"
+                                                    : undefined,
+                                                errors.cidade
+                                                    ? "erro-cidade"
+                                                    : undefined,
+                                            )}
+                                            placeholder={
+                                                !ufSelecionada
+                                                    ? "Escolha a UF primeiro"
+                                                    : carregandoMunicipios
+                                                      ? "Carregando municípios..."
+                                                      : "Digite para buscar a cidade"
+                                            }
+                                        />
+                                    )}
+                                />
+                                <Form.Text
+                                    id="ajuda-cidade"
+                                    className="text-secondary d-block"
+                                >
+                                    {!ufSelecionada
+                                        ? "Selecione uma UF para liberar os municípios."
+                                        : carregandoMunicipios
+                                          ? "Carregando municípios do IBGE..."
+                                          : "Digite para filtrar e use as setas ou clique para escolher."}
+                                </Form.Text>
+                                {erroMunicipios && (
+                                    <div
+                                        id="erro-carregamento-municipios"
+                                        role="alert"
+                                        className="small text-danger mt-1 d-flex flex-wrap align-items-center gap-2"
+                                    >
+                                        <span>{erroMunicipios}</span>
+                                        <Button
+                                            type="button"
+                                            variant="link"
+                                            size="sm"
+                                            className="p-0 fw-semibold"
+                                            onClick={
+                                                handleTentarNovamenteMunicipios
+                                            }
+                                        >
+                                            Tentar novamente
+                                        </Button>
+                                    </div>
+                                )}
+                                {errors.cidade && (
+                                    <Form.Control.Feedback
+                                        id="erro-cidade"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.cidade.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+
+                        {/* 3º Campo do endereço: Bairro */}
+                        <Col xs={12} md={4}>
+                            <Form.Group controlId="campo-bairro">
+                                <Form.Label
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    Bairro{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Form.Control
+                                    type="text"
+                                    maxLength={80}
+                                    disabled={camposBloqueados}
+                                    placeholder="Ex.: Centro"
+                                    required
+                                    isInvalid={Boolean(errors.bairro)}
+                                    aria-invalid={Boolean(errors.bairro)}
+                                    aria-describedby={combinarIdsDescricao(
+                                        idAvisoBloqueio,
+                                        errors.bairro
+                                            ? "erro-bairro"
+                                            : undefined,
+                                    )}
+                                    {...register("bairro")}
+                                />
+                                {errors.bairro && (
+                                    <Form.Control.Feedback
+                                        id="erro-bairro"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.bairro.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+
+                        {/* 4º Campo do endereço: Tipo de logradouro */}
+                        <Col xs={12} sm={5} md={3}>
+                            <Form.Group controlId="campo-tipo-logradouro">
+                                <Form.Label
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    Tipo{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Form.Select
+                                    required
+                                    disabled={camposBloqueados}
+                                    isInvalid={Boolean(errors.tipoLogradouro)}
+                                    aria-invalid={Boolean(
+                                        errors.tipoLogradouro,
+                                    )}
+                                    aria-describedby={combinarIdsDescricao(
+                                        idAvisoBloqueio,
+                                        errors.tipoLogradouro
+                                            ? "erro-tipoLogradouro"
+                                            : undefined,
+                                    )}
+                                    {...register("tipoLogradouro")}
+                                >
+                                    <option value="">Selecione...</option>
+                                    {TIPOS_LOGRADOURO.map((item) => (
+                                        <option
+                                            key={item.valor}
+                                            value={item.valor}
+                                        >
+                                            {item.rotulo}
+                                        </option>
+                                    ))}
+                                </Form.Select>
+                                {errors.tipoLogradouro && (
+                                    <Form.Control.Feedback
+                                        id="erro-tipoLogradouro"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.tipoLogradouro.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+
+                        {/* 5º Campo do endereço: Nome do logradouro */}
+                        <Col xs={12} sm={7} md={6}>
+                            <Form.Group controlId="campo-logradouro">
+                                <Form.Label
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    Logradouro{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Form.Control
+                                    type="text"
+                                    maxLength={100}
+                                    disabled={camposBloqueados}
+                                    placeholder="Ex.: das Flores ou Paulista"
+                                    required
+                                    isInvalid={Boolean(errors.logradouro)}
+                                    aria-invalid={Boolean(errors.logradouro)}
+                                    aria-describedby={combinarIdsDescricao(
+                                        idAvisoBloqueio,
+                                        errors.logradouro
+                                            ? "erro-logradouro"
+                                            : undefined,
+                                    )}
+                                    {...register("logradouro")}
+                                />
+                                {errors.logradouro && (
+                                    <Form.Control.Feedback
+                                        id="erro-logradouro"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.logradouro.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+
+                        {/* 6º Campo do endereço: Número */}
+                        <Col xs={12} md={3}>
+                            <Form.Group controlId="campo-numero">
+                                <Form.Label
+                                    className="small text-uppercase fw-semibold"
+                                    style={{ color: "var(--cor-primaria)" }}
+                                >
+                                    Número{" "}
+                                    <span
+                                        className="text-danger"
+                                        aria-hidden="true"
+                                    >
+                                        *
+                                    </span>
+                                </Form.Label>
+                                <Form.Control
+                                    type="text"
+                                    maxLength={6}
+                                    disabled={camposBloqueados}
+                                    placeholder="Ex.: 123 ou 42B"
+                                    required
+                                    isInvalid={Boolean(errors.numero)}
+                                    aria-invalid={Boolean(errors.numero)}
+                                    aria-describedby={combinarIdsDescricao(
+                                        idAvisoBloqueio,
+                                        "ajuda-numero",
+                                        errors.numero
+                                            ? "erro-numero"
+                                            : undefined,
+                                    )}
+                                    {...register("numero")}
+                                />
+                                <Form.Text
+                                    id="ajuda-numero"
+                                    className="text-secondary d-block"
+                                >
+                                    1 a 6 caracteres, começando por dígito.
+                                </Form.Text>
+                                {errors.numero && (
+                                    <Form.Control.Feedback
+                                        id="erro-numero"
+                                        type="invalid"
+                                        className="d-block"
+                                    >
+                                        {errors.numero.message}
+                                    </Form.Control.Feedback>
+                                )}
+                            </Form.Group>
+                        </Col>
+                    </Row>
+                </fieldset>
 
                 <div
                     className="rounded-2 border bg-light px-3 py-2 mt-4 small"
