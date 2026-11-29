@@ -20,7 +20,6 @@ import {
 } from "../utils/endereco";
 import {
     aplicarMascaraCpfCnpj,
-    aplicarMascaraData,
     aplicarMascaraMoeda,
 } from "../utils/formatadores";
 import {
@@ -49,6 +48,16 @@ const ROTULOS_TIPO_PESSOA: Record<TipoPessoaFormulario, string> = {
     juridica: "Pessoa Jurídica",
     indefinido: "Tipo indefinido",
 };
+
+const DATA_MINIMA_ISO = "1900-01-01";
+
+function obterDataHojeIsoLocal(): string {
+    const hoje = new Date();
+    const ano = String(hoje.getFullYear());
+    const mes = String(hoje.getMonth() + 1).padStart(2, "0");
+    const dia = String(hoje.getDate()).padStart(2, "0");
+    return `${ano}-${mes}-${dia}`;
+}
 
 export function NovoClientePage() {
     const navigate = useNavigate();
@@ -93,7 +102,6 @@ export function NovoClientePage() {
             email: "",
             uf: "",
             cidade: "",
-            bairro: "",
             tipoLogradouro: "",
             logradouro: "",
             numero: "",
@@ -199,9 +207,7 @@ export function NovoClientePage() {
         }
     };
 
-    const handleChangeData = (evento: ChangeEvent<HTMLInputElement>): void => {
-        evento.target.value = aplicarMascaraData(evento.target.value);
-    };
+    const dataMaximaHoje = useMemo(() => obterDataHojeIsoLocal(), []);
 
     const handleChangeMoeda = (evento: ChangeEvent<HTMLInputElement>): void => {
         evento.target.value = aplicarMascaraMoeda(evento.target.value);
@@ -312,6 +318,18 @@ export function NovoClientePage() {
 
             <Form noValidate onSubmit={handleSubmit(onSubmit)}>
                 <Row className="g-3">
+                    {camposBloqueados && (
+                        <div
+                            id="aviso-campos-bloqueados"
+                            role="alert"
+                            className="alert alert-warning"
+                        >
+                            <span>
+                                Preencha o CPF ou CNPJ corretamente para liberar
+                                os demais campos do formulário.
+                            </span>
+                        </div>
+                    )}
                     {/* 1º Campo: CPF / CNPJ — define o tipo de pessoa e libera os demais campos */}
                     <Col xs={12}>
                         <Form.Group controlId="campo-cpf-cnpj">
@@ -384,17 +402,6 @@ export function NovoClientePage() {
                                       ? "CNPJ identificado (14 dígitos) — cadastro de Pessoa Jurídica."
                                       : "Informe 11 dígitos para CPF ou 14 dígitos para CNPJ."}
                             </Form.Text>
-                            {camposBloqueados && (
-                                <Form.Text
-                                    id="aviso-campos-bloqueados"
-                                    className="d-block fw-semibold mt-1"
-                                    style={{ color: "var(--cor-primaria)" }}
-                                >
-                                    Os demais campos permanecem desabilitados
-                                    até que um CPF (11 dígitos) ou CNPJ (14
-                                    dígitos) seja preenchido.
-                                </Form.Text>
-                            )}
                         </Form.Group>
                     </Col>
 
@@ -557,12 +564,11 @@ export function NovoClientePage() {
                                 </span>
                             </Form.Label>
                             <Form.Control
-                                type="text"
-                                inputMode="numeric"
+                                type="date"
+                                min={DATA_MINIMA_ISO}
+                                max={dataMaximaHoje}
                                 autoComplete="bday"
-                                maxLength={10}
                                 disabled={camposBloqueados}
-                                placeholder="dd/mm/aaaa"
                                 required
                                 isInvalid={Boolean(errors.dataNascimento)}
                                 aria-invalid={Boolean(errors.dataNascimento)}
@@ -572,9 +578,7 @@ export function NovoClientePage() {
                                         ? "erro-dataNascimento"
                                         : undefined,
                                 )}
-                                {...register("dataNascimento", {
-                                    onChange: handleChangeData,
-                                })}
+                                {...register("dataNascimento")}
                             />
                             {errors.dataNascimento && (
                                 <Form.Control.Feedback
@@ -606,6 +610,7 @@ export function NovoClientePage() {
                             <Form.Control
                                 type="email"
                                 autoComplete="email"
+                                maxLength={254}
                                 disabled={camposBloqueados}
                                 placeholder="Ex.: cliente@dominio.com"
                                 required
@@ -846,10 +851,6 @@ export function NovoClientePage() {
                     </Col>
                 </Row>
 
-                {/* ALTERADO: Substitui o campo único de endereço por um fieldset estruturado (UF -> Cidade pesquisável -> Bairro, Tipo, Logradouro e Número)
-                 - Um único Form.Control para endereco livre
-                 - Seis campos estruturados com carregamento sob demanda do IBGE e composição pura no Zod
-                 */}
                 <fieldset className="border rounded-2 p-3 mt-4">
                     <legend
                         className="float-none w-auto px-2 small text-uppercase fw-bold mb-0"
@@ -860,7 +861,7 @@ export function NovoClientePage() {
 
                     <Row className="g-3">
                         {/* 1º Campo do endereço: UF */}
-                        <Col xs={12} sm={4} md={3}>
+                        <Col xs={12} sm={4} md={4}>
                             <Form.Group controlId="campo-uf">
                                 <Form.Label
                                     className="small text-uppercase fw-semibold"
@@ -907,7 +908,7 @@ export function NovoClientePage() {
                         </Col>
 
                         {/* 2º Campo do endereço: Cidade pesquisável carregada sob demanda */}
-                        <Col xs={12} sm={8} md={5}>
+                        <Col xs={12} sm={8} md={8}>
                             <Form.Group>
                                 <Form.Label
                                     htmlFor="campo-cidade"
@@ -998,50 +999,7 @@ export function NovoClientePage() {
                             </Form.Group>
                         </Col>
 
-                        {/* 3º Campo do endereço: Bairro */}
-                        <Col xs={12} md={4}>
-                            <Form.Group controlId="campo-bairro">
-                                <Form.Label
-                                    className="small text-uppercase fw-semibold"
-                                    style={{ color: "var(--cor-primaria)" }}
-                                >
-                                    Bairro{" "}
-                                    <span
-                                        className="text-danger"
-                                        aria-hidden="true"
-                                    >
-                                        *
-                                    </span>
-                                </Form.Label>
-                                <Form.Control
-                                    type="text"
-                                    maxLength={80}
-                                    disabled={camposBloqueados}
-                                    placeholder="Ex.: Centro"
-                                    required
-                                    isInvalid={Boolean(errors.bairro)}
-                                    aria-invalid={Boolean(errors.bairro)}
-                                    aria-describedby={combinarIdsDescricao(
-                                        idAvisoBloqueio,
-                                        errors.bairro
-                                            ? "erro-bairro"
-                                            : undefined,
-                                    )}
-                                    {...register("bairro")}
-                                />
-                                {errors.bairro && (
-                                    <Form.Control.Feedback
-                                        id="erro-bairro"
-                                        type="invalid"
-                                        className="d-block"
-                                    >
-                                        {errors.bairro.message}
-                                    </Form.Control.Feedback>
-                                )}
-                            </Form.Group>
-                        </Col>
-
-                        {/* 4º Campo do endereço: Tipo de logradouro */}
+                        {/* 3º Campo do endereço: Tipo de logradouro */}
                         <Col xs={12} sm={5} md={3}>
                             <Form.Group controlId="campo-tipo-logradouro">
                                 <Form.Label
@@ -1093,7 +1051,7 @@ export function NovoClientePage() {
                             </Form.Group>
                         </Col>
 
-                        {/* 5º Campo do endereço: Nome do logradouro */}
+                        {/* 4º Campo do endereço: Nome do logradouro */}
                         <Col xs={12} sm={7} md={6}>
                             <Form.Group controlId="campo-logradouro">
                                 <Form.Label
@@ -1136,7 +1094,7 @@ export function NovoClientePage() {
                             </Form.Group>
                         </Col>
 
-                        {/* 6º Campo do endereço: Número */}
+                        {/* 5º Campo do endereço: Número */}
                         <Col xs={12} md={3}>
                             <Form.Group controlId="campo-numero">
                                 <Form.Label

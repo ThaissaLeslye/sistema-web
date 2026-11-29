@@ -5,6 +5,7 @@ import type {
     EstadoCivilPessoaFisica,
     NovoClienteInput,
 } from "../types/banking";
+import { validarCpfCnpj } from "./documentos";
 import {
     comporEndereco,
     isTipoLogradouroValido,
@@ -29,9 +30,10 @@ export interface ParametrosEsquemaCliente {
 }
 
 const LIMITE_CARACTERES_NOME = 100;
-
-const LIMITE_CARACTERES_BAIRRO = 80;
 const LIMITE_CARACTERES_LOGRADOURO = 100;
+const LIMITE_CARACTERES_EMAIL = 254;
+const ANO_MINIMO_DATA = 1900;
+
 const REGEX_CONTEM_ALFANUMERICO = /[\p{L}0-9]/u;
 
 // PF: apenas letras Unicode (com acentos), apóstrofo (' ou ’), hífen e espaços
@@ -167,14 +169,18 @@ export function criarEsquemaNovoCliente({
                 .string()
                 .trim()
                 .min(1, "Informe a data de nascimento ou abertura."),
+
             email: z
                 .string()
                 .trim()
                 .min(1, "Informe o e-mail.")
+                .max(
+                    LIMITE_CARACTERES_EMAIL,
+                    `O e-mail deve ter no máximo ${LIMITE_CARACTERES_EMAIL} caracteres.`,
+                )
                 .email("Informe um endereço de e-mail válido."),
             uf: z.string().trim().min(1, "Selecione a UF."),
             cidade: z.string().trim().min(1, "Informe a cidade."),
-            bairro: z.string().trim().min(1, "Informe o bairro."),
             tipoLogradouro: z
                 .string()
                 .trim()
@@ -199,6 +205,15 @@ export function criarEsquemaNovoCliente({
                     path: ["cpfCnpj"],
                     message:
                         "Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.",
+                });
+            } else if (!validarCpfCnpj(digitosDocumento)) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["cpfCnpj"],
+                    message:
+                        tipoPessoa === "juridica"
+                            ? "CNPJ inválido. Confira os dígitos informados."
+                            : "CPF inválido. Confira os dígitos informados.",
                 });
             } else {
                 const documentoDuplicado = clientesExistentes.some(
@@ -302,7 +317,13 @@ export function criarEsquemaNovoCliente({
                 ctx.addIssue({
                     code: "custom",
                     path: ["dataNascimento"],
-                    message: "Informe uma data válida no formato dd/mm/aaaa.",
+                    message: "Informe uma data válida.",
+                });
+            } else if (dataConvertida.getFullYear() < ANO_MINIMO_DATA) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["dataNascimento"],
+                    message: `A data deve ser a partir do ano ${ANO_MINIMO_DATA}.`,
                 });
             } else if (ehDataFutura(dataConvertida)) {
                 ctx.addIssue({
@@ -379,7 +400,6 @@ export function criarEsquemaNovoCliente({
                 });
             }
 
-            // Garante consistência territorial e rejeita valores fora das regras antes de compor a string final
             const ufValida = isUfValida(dados.uf);
             if (!ufValida) {
                 ctx.addIssue({
@@ -403,24 +423,6 @@ export function criarEsquemaNovoCliente({
                                 : "Selecione uma cidade pertencente à UF escolhida.",
                     });
                 }
-            }
-
-            const bairroLimpo = normalizarEspacosTexto(dados.bairro);
-            if (bairroLimpo.length > LIMITE_CARACTERES_BAIRRO) {
-                ctx.addIssue({
-                    code: "custom",
-                    path: ["bairro"],
-                    message: `O bairro deve ter no máximo ${LIMITE_CARACTERES_BAIRRO} caracteres.`,
-                });
-            } else if (
-                bairroLimpo.length > 0 &&
-                !REGEX_CONTEM_ALFANUMERICO.test(bairroLimpo)
-            ) {
-                ctx.addIssue({
-                    code: "custom",
-                    path: ["bairro"],
-                    message: "Informe um nome de bairro válido.",
-                });
             }
 
             if (!isTipoLogradouroValido(dados.tipoLogradouro)) {
@@ -525,7 +527,6 @@ export function criarEsquemaNovoCliente({
                 tipoLogradouro: tipoLogradouroLimpo,
                 logradouro: dados.logradouro,
                 numero: dados.numero,
-                bairro: dados.bairro,
                 cidade: municipioOficial,
                 uf: ufNormalizada,
             });
@@ -536,7 +537,7 @@ export function criarEsquemaNovoCliente({
                 ...(dataNascimento !== undefined ? { dataNascimento } : {}),
                 nome,
                 ...(nomeSocial !== undefined ? { nomeSocial } : {}),
-                email: dados.email,
+                email: dados.email.trim().toLowerCase(),
                 endereco,
                 ...(rendaAnual !== undefined ? { rendaAnual } : {}),
                 ...(patrimonio !== undefined ? { patrimonio } : {}),

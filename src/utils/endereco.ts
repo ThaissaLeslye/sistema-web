@@ -50,11 +50,9 @@ export interface PartesEndereco {
     tipoLogradouro: TipoLogradouro;
     logradouro: string;
     numero: string;
-    bairro: string;
     cidade: string;
     uf: SiglaUf;
 }
-
 // Número de imóvel: de 1 a 6 caracteres alfanuméricos, obrigatoriamente começando por dígito (exclui "S/N" ou "sem número")
 const REGEX_NUMERO_ENDERECO = /^\d[A-Za-z0-9]{0,5}$/;
 
@@ -80,9 +78,8 @@ export function validarNumeroEndereco(valor: string): boolean {
 export function comporEndereco(partes: PartesEndereco): string {
     const logradouro = normalizarEspacosTexto(partes.logradouro);
     const numero = partes.numero.trim().toUpperCase();
-    const bairro = normalizarEspacosTexto(partes.bairro);
     const cidade = normalizarEspacosTexto(partes.cidade);
     const uf = partes.uf.trim().toUpperCase();
 
-    return `${partes.tipoLogradouro} ${logradouro} ${numero} - ${bairro} - ${cidade} ${uf}`;
+    return `${partes.tipoLogradouro} ${logradouro} ${numero} - ${cidade} ${uf}`;
 }

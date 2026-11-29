@@ -12,7 +12,6 @@ describe("endereco (composição e validações de domínio)", () => {
             tipoLogradouro: "Av.",
             logradouro: "  Paulista  ",
             numero: " 1000 ",
-            bairro: "  Bela   Vista ",
             cidade: "  São   Paulo ",
             uf: "SP",
         });
@@ -21,13 +20,12 @@ describe("endereco (composição e validações de domínio)", () => {
             tipoLogradouro: "Rua",
             logradouro: "das Flores",
             numero: "123",
-            bairro: "Centro",
             cidade: "Vitória",
             uf: "ES",
         });
 
-        expect(avenida).toBe("Av. Paulista 1000 - Bela Vista - São Paulo SP");
-        expect(rua).toBe("Rua das Flores 123 - Centro - Vitória ES");
+        expect(avenida).toBe("Av. Paulista 1000 - São Paulo SP");
+        expect(rua).toBe("Rua das Flores 123 - Vitória ES");
     });
 
     it("normaliza sufixo alfabético do número em maiúsculas e preserva acentuação na composição", () => {
@@ -35,12 +33,11 @@ describe("endereco (composição e validações de domínio)", () => {
             tipoLogradouro: "Praça",
             logradouro: "da   Sé",
             numero: "42b",
-            bairro: "Sé",
             cidade: "São José do Calçado",
             uf: "ES",
         });
 
-        expect(endereco).toBe("Praça da Sé 42B - Sé - São José do Calçado ES");
+        expect(endereco).toBe("Praça da Sé 42B - São José do Calçado ES");
     });
 
     it("valida número com 1 a 6 caracteres começando por dígito e rejeita 'S/N', 'sem número' ou excesso de caracteres", () => {

@@ -9,7 +9,7 @@ import { derivarTipoPessoa } from "../normalizadores";
 const CLIENTES_EXISTENTES_MOCK: readonly Cliente[] = [
     {
         id: "CLI-001",
-        cpfCnpj: "11122233344",
+        cpfCnpj: "39053344705",
         nome: "Ana Souza",
         email: "ana@email.com",
         endereco: "Rua das Flores, 123",
@@ -54,13 +54,12 @@ function obterErrosCampo(
 const BASE_PF_VALIDA = {
     nome: "Marina Silva",
     nomeSocial: "",
-    cpfCnpj: "555.666.777-88",
+    cpfCnpj: "529.982.247-25",
     rg: "",
-    dataNascimento: "14/05/1990",
-    email: "marina@exemplo.com",
+    dataNascimento: "1990-05-14",
+    email: "Marina@Exemplo.COM",
     uf: "ES",
     cidade: "Vitória",
-    bairro: "Centro",
     tipoLogradouro: "Rua",
     logradouro: "das Flores",
     numero: "200",
@@ -73,13 +72,12 @@ const BASE_PF_VALIDA = {
 const BASE_PJ_VALIDA = {
     nome: "Padaria Horizonte Ltda",
     nomeSocial: "Horizonte Pães",
-    cpfCnpj: "98.765.432/0001-10",
+    cpfCnpj: "11.222.333/0001-81",
     rg: "ISENTO",
-    dataNascimento: "01/08/2015",
-    email: "contato@horizonte.com.br",
+    dataNascimento: "2015-08-01",
+    email: "Contato@Horizonte.COM.BR",
     uf: "ES",
     cidade: "Vila Velha",
-    bairro: "Praia da Costa",
     tipoLogradouro: "Av.",
     logradouro: "Central",
     numero: "500",
@@ -97,13 +95,13 @@ describe("criarEsquemaNovoCliente", () => {
     });
 
     it("deriva corretamente o tipo de pessoa conforme a quantidade de dígitos do documento", () => {
-        expect(derivarTipoPessoa("555.666.777-88")).toBe("fisica");
-        expect(derivarTipoPessoa("98.765.432/0001-10")).toBe("juridica");
+        expect(derivarTipoPessoa("529.982.247-25")).toBe("fisica");
+        expect(derivarTipoPessoa("11.222.333/0001-81")).toBe("juridica");
         expect(derivarTipoPessoa("123.456")).toBe("indefinido");
         expect(derivarTipoPessoa("")).toBe("indefinido");
     });
 
-    it("valida cliente de CPF normalizando documento, números com vírgula, endereço composto e omitindo opcionais vazios", () => {
+    it("valida cliente de CPF normalizando documento, e-mail em minúsculas, números com vírgula, endereço composto e omitindo opcionais vazios", () => {
         const resultado = esquema.safeParse({
             ...BASE_PF_VALIDA,
             nome: "  Marina   Silva  ",
@@ -114,11 +112,10 @@ describe("criarEsquemaNovoCliente", () => {
         expect(resultado.success).toBe(true);
         if (!resultado.success) return;
 
-        expect(resultado.data.cpfCnpj).toBe("55566677788");
+        expect(resultado.data.cpfCnpj).toBe("52998224725");
         expect(resultado.data.nome).toBe("Marina Silva");
-        expect(resultado.data.endereco).toBe(
-            "Rua das Flores 200 - Centro - Vitória ES",
-        );
+        expect(resultado.data.email).toBe("marina@exemplo.com");
+        expect(resultado.data.endereco).toBe("Rua das Flores 200 - Vitória ES");
         expect(resultado.data.rendaAnual).toBe(85000.5);
         expect(resultado.data.patrimonio).toBe(250000);
         expect(resultado.data.estadoCivil).toBe("Casado");
@@ -137,22 +134,27 @@ describe("criarEsquemaNovoCliente", () => {
         expect(resultado.success).toBe(false);
         if (resultado.success) return;
 
-        const errosDocumento = resultado.error.flatten().fieldErrors.cpfCnpj;
-        expect(errosDocumento).toBeDefined();
-        expect(errosDocumento?.length).toBeGreaterThan(0);
+        const errosDocumento = obterErrosCampo(
+            resultado.error.issues,
+            "cpfCnpj",
+        );
+        expect(errosDocumento.length).toBeGreaterThan(0);
     });
 
     it("rejeita CPF/CNPJ já cadastrado mesmo quando enviado com pontuação diferente", () => {
         const resultado = esquema.safeParse({
             ...BASE_PF_VALIDA,
-            cpfCnpj: "111.222.333-44",
+            cpfCnpj: "390.533.447-05",
         });
 
         expect(resultado.success).toBe(false);
         if (resultado.success) return;
 
-        const errosDocumento = resultado.error.flatten().fieldErrors.cpfCnpj;
-        expect(errosDocumento?.[0]).toContain("Já existe um cliente");
+        const errosDocumento = obterErrosCampo(
+            resultado.error.issues,
+            "cpfCnpj",
+        );
+        expect(errosDocumento[0]).toContain("Já existe um cliente");
     });
 
     it("rejeita renda anual ou patrimônio negativos", () => {
@@ -165,9 +167,12 @@ describe("criarEsquemaNovoCliente", () => {
         expect(resultado.success).toBe(false);
         if (resultado.success) return;
 
-        const errosCampos = resultado.error.flatten().fieldErrors;
-        expect(errosCampos.rendaAnual?.[0]).toContain("negativa");
-        expect(errosCampos.patrimonio?.[0]).toContain("negativo");
+        expect(
+            obterErrosCampo(resultado.error.issues, "rendaAnual")[0],
+        ).toContain("negativa");
+        expect(
+            obterErrosCampo(resultado.error.issues, "patrimonio")[0],
+        ).toContain("negativo");
     });
 
     // --- 5 testes: Campos que mudam conforme o tipo (RG e Estado Civil) ---
@@ -178,12 +183,11 @@ describe("criarEsquemaNovoCliente", () => {
         expect(resultado.success).toBe(true);
         if (!resultado.success) return;
 
-        expect(resultado.data.cpfCnpj).toBe("98765432000110");
+        expect(resultado.data.cpfCnpj).toBe("11222333000181");
         expect(resultado.data.rg).toBe("ISENTO");
         expect(resultado.data.estadoCivil).toBe("Não Possui");
-        expect(resultado.data.endereco).toBe(
-            "Av. Central 500 - Praia da Costa - Vila Velha ES",
-        );
+        expect(resultado.data.email).toBe("contato@horizonte.com.br");
+        expect(resultado.data.endereco).toBe("Av. Central 500 - Vila Velha ES");
     });
 
     it("2. rejeita CNPJ quando RG não é 'ISENTO' (vazio ou numérico)", () => {
@@ -196,7 +200,7 @@ describe("criarEsquemaNovoCliente", () => {
         expect(semRg.success).toBe(false);
         expect(rgNumerico.success).toBe(false);
         if (!semRg.success) {
-            expect(semRg.error.flatten().fieldErrors.rg?.[0]).toContain(
+            expect(obterErrosCampo(semRg.error.issues, "rg")[0]).toContain(
                 "ISENTO",
             );
         }
@@ -244,7 +248,7 @@ describe("criarEsquemaNovoCliente", () => {
         expect(vazio.success).toBe(false);
         if (!comNaoPossui.success) {
             expect(
-                comNaoPossui.error.flatten().fieldErrors.estadoCivil?.[0],
+                obterErrosCampo(comNaoPossui.error.issues, "estadoCivil")[0],
             ).toContain("estado civil válido");
         }
     });
@@ -264,9 +268,9 @@ describe("criarEsquemaNovoCliente", () => {
         expect(umaPalavra.success).toBe(false);
         expect(comNumero.success).toBe(false);
         if (!umaPalavra.success) {
-            expect(umaPalavra.error.flatten().fieldErrors.nome?.[0]).toContain(
-                "duas palavras",
-            );
+            expect(
+                obterErrosCampo(umaPalavra.error.issues, "nome")[0],
+            ).toContain("duas palavras");
         }
     });
 
@@ -313,9 +317,9 @@ describe("criarEsquemaNovoCliente", () => {
 
         expect(resultado.success).toBe(false);
         if (!resultado.success) {
-            expect(resultado.error.flatten().fieldErrors.nome?.[0]).toContain(
-                "100 caracteres",
-            );
+            expect(
+                obterErrosCampo(resultado.error.issues, "nome")[0],
+            ).toContain("100 caracteres");
         }
     });
 
@@ -350,5 +354,60 @@ describe("criarEsquemaNovoCliente", () => {
         const errosNumero = obterErrosCampo(resultado.error.issues, "numero");
         expect(errosTipo[0]).toContain("tipo de logradouro");
         expect(errosNumero[0]).toContain("começando por dígito");
+    });
+
+    it("12. recusa CPF/CNPJ com dígitos verificadores inválidos ou sequência repetida", () => {
+        const cpfInvalido = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            cpfCnpj: "529.982.247-99",
+        });
+        const cpfRepetido = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            cpfCnpj: "111.111.111-11",
+        });
+        const cnpjInvalido = esquema.safeParse({
+            ...BASE_PJ_VALIDA,
+            cpfCnpj: "11.222.333/0001-99",
+        });
+
+        expect(cpfInvalido.success).toBe(false);
+        expect(cpfRepetido.success).toBe(false);
+        expect(cnpjInvalido.success).toBe(false);
+
+        if (!cpfInvalido.success) {
+            expect(
+                obterErrosCampo(cpfInvalido.error.issues, "cpfCnpj")[0],
+            ).toContain("CPF inválido");
+        }
+        if (!cnpjInvalido.success) {
+            expect(
+                obterErrosCampo(cnpjInvalido.error.issues, "cpfCnpj")[0],
+            ).toContain("CNPJ inválido");
+        }
+    });
+
+    it("13. recusa data anterior ao ano 1900 e e-mail acima de 254 caracteres", () => {
+        const dataAntiga = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            dataNascimento: "1899-12-31",
+        });
+        const emailLongo = esquema.safeParse({
+            ...BASE_PF_VALIDA,
+            email: `${"a".repeat(250)}@exemplo.com`,
+        });
+
+        expect(dataAntiga.success).toBe(false);
+        expect(emailLongo.success).toBe(false);
+
+        if (!dataAntiga.success) {
+            expect(
+                obterErrosCampo(dataAntiga.error.issues, "dataNascimento")[0],
+            ).toContain("1900");
+        }
+        if (!emailLongo.success) {
+            expect(
+                obterErrosCampo(emailLongo.error.issues, "email")[0],
+            ).toContain("254 caracteres");
+        }
     });
 });
