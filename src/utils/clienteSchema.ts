@@ -6,6 +6,13 @@ import type {
     NovoClienteInput,
 } from "../types/banking";
 import {
+    comporEndereco,
+    isTipoLogradouroValido,
+    isUfValida,
+    validarNumeroEndereco,
+} from "./endereco";
+import { normalizarTextoBusca } from "./filtrosClientes";
+import {
     derivarTipoPessoa,
     extrairDigitos,
     isEstadoCivilPfValido,
@@ -18,9 +25,14 @@ import {
 export interface ParametrosEsquemaCliente {
     clientesExistentes: readonly Cliente[];
     agenciasDisponiveis: readonly Agencia[];
+    municipiosDaUf: readonly string[];
 }
 
 const LIMITE_CARACTERES_NOME = 100;
+
+const LIMITE_CARACTERES_BAIRRO = 80;
+const LIMITE_CARACTERES_LOGRADOURO = 100;
+const REGEX_CONTEM_ALFANUMERICO = /[\p{L}0-9]/u;
 
 // PF: apenas letras Unicode (com acentos), apóstrofo (' ou ’), hífen e espaços
 const REGEX_TEXTO_PF = /^[\p{L}'’ -]+$/u;
@@ -116,10 +128,31 @@ function validarRgPessoaFisica(valorBruto: string): string | null {
     return null;
 }
 
+// Compara cidade digitada com a lista de municípios da UF ignorando acentos, caixa e espaços repetidos
+function encontrarMunicipioNaUf(
+    municipiosDaUf: readonly string[],
+    cidadeInformada: string,
+): string | undefined {
+    const cidadeNormalizada = normalizarTextoBusca(
+        normalizarEspacosTexto(cidadeInformada),
+    );
+
+    if (cidadeNormalizada.length === 0) {
+        return undefined;
+    }
+
+    return municipiosDaUf.find(
+        (municipio) =>
+            normalizarTextoBusca(normalizarEspacosTexto(municipio)) ===
+            cidadeNormalizada,
+    );
+}
+
 // Constrói o esquema Zod de cadastro validando regras de domínio por tipo de pessoa e transformando para NovoClienteInput
 export function criarEsquemaNovoCliente({
     clientesExistentes,
     agenciasDisponiveis,
+    municipiosDaUf,
 }: ParametrosEsquemaCliente) {
     return z
         .object({
@@ -139,7 +172,18 @@ export function criarEsquemaNovoCliente({
                 .trim()
                 .min(1, "Informe o e-mail.")
                 .email("Informe um endereço de e-mail válido."),
-            endereco: z.string().trim().min(1, "Informe o endereço completo."),
+            uf: z.string().trim().min(1, "Selecione a UF."),
+            cidade: z.string().trim().min(1, "Informe a cidade."),
+            bairro: z.string().trim().min(1, "Informe o bairro."),
+            tipoLogradouro: z
+                .string()
+                .trim()
+                .min(1, "Selecione o tipo de logradouro."),
+            logradouro: z
+                .string()
+                .trim()
+                .min(1, "Informe o nome do logradouro."),
+            numero: z.string().trim().min(1, "Informe o número."),
             rendaAnual: z.string().trim().min(1, "Informe a renda anual."),
             patrimonio: z.string().trim().min(1, "Informe o patrimônio."),
             estadoCivil: z.string().trim(),
@@ -172,6 +216,7 @@ export function criarEsquemaNovoCliente({
                 }
             }
 
+            // Validação de Nome / Razão Social conforme tipo de pessoa
             if (tipoPessoa === "juridica") {
                 const erroRazaoSocial = validarTextoPessoaJuridica(
                     dados.nome,
@@ -199,6 +244,7 @@ export function criarEsquemaNovoCliente({
                 }
             }
 
+            // Validação de Nome Social / Nome Fantasia (opcional) conforme tipo de pessoa
             const nomeSocialLimpo = normalizarTextoVazio(dados.nomeSocial);
             if (nomeSocialLimpo !== undefined) {
                 if (tipoPessoa === "juridica") {
@@ -229,6 +275,7 @@ export function criarEsquemaNovoCliente({
                 }
             }
 
+            // Validação de RG: obrigatório "ISENTO" para CNPJ; opcional com regra de formato para CPF
             const rgLimpo = normalizarTextoVazio(dados.rg);
             if (tipoPessoa === "juridica") {
                 if (rgLimpo?.toUpperCase() !== "ISENTO") {
@@ -331,6 +378,88 @@ export function criarEsquemaNovoCliente({
                     message: "Selecione uma agência existente.",
                 });
             }
+
+            // Garante consistência territorial e rejeita valores fora das regras antes de compor a string final
+            const ufValida = isUfValida(dados.uf);
+            if (!ufValida) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["uf"],
+                    message: "Selecione uma UF válida.",
+                });
+            } else if (dados.cidade.length > 0) {
+                const municipioEncontrado = encontrarMunicipioNaUf(
+                    municipiosDaUf,
+                    dados.cidade,
+                );
+
+                if (!municipioEncontrado) {
+                    ctx.addIssue({
+                        code: "custom",
+                        path: ["cidade"],
+                        message:
+                            municipiosDaUf.length === 0
+                                ? "Aguarde o carregamento ou recarregue os municípios da UF selecionada."
+                                : "Selecione uma cidade pertencente à UF escolhida.",
+                    });
+                }
+            }
+
+            const bairroLimpo = normalizarEspacosTexto(dados.bairro);
+            if (bairroLimpo.length > LIMITE_CARACTERES_BAIRRO) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["bairro"],
+                    message: `O bairro deve ter no máximo ${LIMITE_CARACTERES_BAIRRO} caracteres.`,
+                });
+            } else if (
+                bairroLimpo.length > 0 &&
+                !REGEX_CONTEM_ALFANUMERICO.test(bairroLimpo)
+            ) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["bairro"],
+                    message: "Informe um nome de bairro válido.",
+                });
+            }
+
+            if (!isTipoLogradouroValido(dados.tipoLogradouro)) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["tipoLogradouro"],
+                    message: "Selecione um tipo de logradouro válido.",
+                });
+            }
+
+            const logradouroLimpo = normalizarEspacosTexto(dados.logradouro);
+            if (logradouroLimpo.length > LIMITE_CARACTERES_LOGRADOURO) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["logradouro"],
+                    message: `O logradouro deve ter no máximo ${LIMITE_CARACTERES_LOGRADOURO} caracteres.`,
+                });
+            } else if (
+                logradouroLimpo.length > 0 &&
+                !REGEX_CONTEM_ALFANUMERICO.test(logradouroLimpo)
+            ) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["logradouro"],
+                    message: "Informe um nome de logradouro válido.",
+                });
+            }
+
+            if (
+                dados.numero.length > 0 &&
+                !validarNumeroEndereco(dados.numero)
+            ) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["numero"],
+                    message:
+                        "Informe um número de 1 a 6 caracteres começando por dígito.",
+                });
+            }
         })
         .transform((dados, ctx): NovoClienteInput => {
             const cpfCnpj = extrairDigitos(dados.cpfCnpj);
@@ -361,6 +490,7 @@ export function criarEsquemaNovoCliente({
             } else if (isEstadoCivilPfValido(dados.estadoCivil)) {
                 estadoCivil = dados.estadoCivil;
             } else {
+                // Nunca inventa "Solteiro" quando o estado civil de PF não é válido
                 ctx.addIssue({
                     code: "custom",
                     path: ["estadoCivil"],
@@ -370,6 +500,36 @@ export function criarEsquemaNovoCliente({
                 return z.NEVER;
             }
 
+            const ufNormalizada = dados.uf.trim().toUpperCase();
+            const tipoLogradouroLimpo = dados.tipoLogradouro.trim();
+            const municipioOficial = encontrarMunicipioNaUf(
+                municipiosDaUf,
+                dados.cidade,
+            );
+
+            if (
+                !isUfValida(ufNormalizada) ||
+                !isTipoLogradouroValido(tipoLogradouroLimpo) ||
+                !municipioOficial
+            ) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["cidade"],
+                    message:
+                        "Selecione UF, cidade e tipo de logradouro válidos.",
+                });
+                return z.NEVER;
+            }
+
+            const endereco = comporEndereco({
+                tipoLogradouro: tipoLogradouroLimpo,
+                logradouro: dados.logradouro,
+                numero: dados.numero,
+                bairro: dados.bairro,
+                cidade: municipioOficial,
+                uf: ufNormalizada,
+            });
+
             return {
                 cpfCnpj,
                 ...(rg !== undefined ? { rg } : {}),
@@ -377,7 +537,7 @@ export function criarEsquemaNovoCliente({
                 nome,
                 ...(nomeSocial !== undefined ? { nomeSocial } : {}),
                 email: dados.email,
-                endereco: normalizarEspacosTexto(dados.endereco),
+                endereco,
                 ...(rendaAnual !== undefined ? { rendaAnual } : {}),
                 ...(patrimonio !== undefined ? { patrimonio } : {}),
                 estadoCivil,
