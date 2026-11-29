@@ -1,9 +1,9 @@
 import type { Cliente } from "../types/banking";
 
-/**
- * Remove marcas diacríticas (acentos), espaços nas extremidades e converte
- * para minúsculas para permitir comparação textual insensível a caixa e acentuação.
- */
+const COLADOR_PT_BR = new Intl.Collator("pt-BR", {
+    sensitivity: "base",
+});
+
 export function normalizarTextoBusca(texto: string): string {
     return texto
         .normalize("NFD")
@@ -12,19 +12,27 @@ export function normalizarTextoBusca(texto: string): string {
         .trim();
 }
 
-/**
- * Extrai apenas os caracteres numéricos (0-9) de uma string de documento ou busca.
- */
 export function extrairDigitos(valor: string): string {
     return valor.replace(/\D/g, "");
 }
 
-/**
- * Filtra a lista de clientes de forma pura (sem mutar o array original):
- * - Retorna todos os registros quando o termo está vazio.
- * - Compara o nome ignorando maiúsculas/minúsculas e acentos.
- * - Compara o CPF/CNPJ apenas pelos dígitos, somente quando o termo possui ao menos um dígito.
- */
+export function ordenarClientesPorNome(
+    clientes: readonly Cliente[],
+): readonly Cliente[] {
+    return [...clientes].sort((a, b) => {
+        const comparacaoNome = COLADOR_PT_BR.compare(
+            a.nome.trim(),
+            b.nome.trim(),
+        );
+
+        if (comparacaoNome !== 0) {
+            return comparacaoNome;
+        }
+
+        return COLADOR_PT_BR.compare(a.id, b.id);
+    });
+}
+
 export function filtrarClientes(
     clientes: readonly Cliente[],
     termoBusca: string,

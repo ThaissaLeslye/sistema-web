@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Form, InputGroup, Pagination } from "react-bootstrap";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { TabelaClientes } from "../components/TabelaClientes";
 import { useDadosBancarios } from "../hooks/useDadosBancarios";
 import type { Cliente, EstadoRequisicao } from "../types/banking";
-import { filtrarClientes } from "../utils/filtrosClientes";
+import {
+    filtrarClientes,
+    ordenarClientesPorNome,
+} from "../utils/filtrosClientes";
 
 const ITENS_POR_PAGINA = 10;
 
@@ -53,6 +56,15 @@ export function ClientesPage() {
     >(() => extrairClienteCadastrado(location.state));
     const inputBuscaRef = useRef<HTMLInputElement | null>(null);
 
+    // Ordena alfabeticamente apenas quando a lista base muda (carga da planilha ou novo cliente cadastrado)
+    const clientesOrdenados = useMemo(
+        () => ordenarClientesPorNome(todosClientes),
+        [todosClientes],
+    );
+
+    // Derivação da lista filtrada (mantém a ordem alfabética) e da fatia paginada sem mutar os dados originais
+    const clientesFiltrados = filtrarClientes(clientesOrdenados, termoBusca);
+
     // Limpa o state da história após capturar o aviso para não exibi-lo novamente ao atualizar a página
     useEffect(() => {
         if (extrairClienteCadastrado(location.state)) {
@@ -60,8 +72,6 @@ export function ClientesPage() {
         }
     }, [location.pathname, location.state, navigate]);
 
-    // Derivação da lista filtrada e da fatia paginada sem mutar os dados originais
-    const clientesFiltrados = filtrarClientes(todosClientes, termoBusca);
     const totalFiltrados = clientesFiltrados.length;
     const totalPaginas = Math.max(
         1,
