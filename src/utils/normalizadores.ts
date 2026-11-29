@@ -27,9 +27,25 @@ export function extrairDigitos(valor: string): string {
     return valor.replace(/\D/g, "");
 }
 
+// Representa o estado derivado do documento digitado no formulário de cadastro
+export type TipoPessoaFormulario = "fisica" | "juridica" | "indefinido";
+
+// Deriva o tipo de pessoa a partir da quantidade de dígitos puros do CPF (11) ou CNPJ (14)
+export function derivarTipoPessoa(cpfCnpj: string): TipoPessoaFormulario {
+    const digitos = extrairDigitos(cpfCnpj);
+    if (digitos.length === 11) return "fisica";
+    if (digitos.length === 14) return "juridica";
+    return "indefinido";
+}
+
 // Identifica Pessoa Jurídica pelo comprimento padrão de 14 dígitos do CNPJ
 export function ehPessoaJuridica(cpfCnpj: string): boolean {
-    return extrairDigitos(cpfCnpj).length === 14;
+    return derivarTipoPessoa(cpfCnpj) === "juridica";
+}
+
+// Remove espaços nas extremidades e colapsa múltiplos espaços internos em um único espaço
+export function normalizarEspacosTexto(valor: string): string {
+    return valor.trim().replace(/\s+/g, " ");
 }
 
 // Converte textos vazios ou compostos apenas por espaços em undefined

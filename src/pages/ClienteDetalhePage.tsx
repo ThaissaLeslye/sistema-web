@@ -476,7 +476,7 @@ export function ClienteDetalhePage() {
                                 </th>
                             </tr>
                         </thead>
-                        <tbody className="fw-semibold">
+                        <tbody>
                             {contasDoCliente.map((conta) => (
                                 <tr key={conta.id}>
                                     <td

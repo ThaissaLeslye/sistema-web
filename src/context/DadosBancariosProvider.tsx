@@ -14,6 +14,7 @@ import type {
     EstadoRequisicao,
     NovoClienteInput,
 } from "../types/banking";
+import { gerarProximoIdCliente } from "../utils/geradorIdCliente";
 import {
     DadosBancariosContext,
     type DadosBancariosContextValue,
@@ -42,11 +43,21 @@ export function DadosBancariosProvider({
         setTentativa((atual) => atual + 1);
     }, []);
 
-    // Gera identificador único no navegador e insere o novo cliente no topo da lista em memória
+    const clientesPlanilha = useMemo(
+        () => (estado.status === "success" ? estado.dados.clientes : []),
+        [estado],
+    );
+
+    // Gera identificador sequencial (CLI-XXX) no navegador e insere o novo cliente no topo da lista em memória
     const adicionarCliente = useCallback(
         (novoCliente: NovoClienteInput): Cliente => {
+            const proximoId = gerarProximoIdCliente([
+                ...clientesCadastrados,
+                ...clientesPlanilha,
+            ]);
+
             const clienteComId: Cliente = {
-                id: crypto.randomUUID(),
+                id: proximoId,
                 ...novoCliente,
             };
 
@@ -57,7 +68,7 @@ export function DadosBancariosProvider({
 
             return clienteComId;
         },
-        [],
+        [clientesCadastrados, clientesPlanilha],
     );
 
     useEffect(() => {
@@ -86,8 +97,6 @@ export function DadosBancariosProvider({
     }, [tentativa]);
 
     const valorContexto = useMemo<DadosBancariosContextValue>(() => {
-        const clientesPlanilha =
-            estado.status === "success" ? estado.dados.clientes : [];
         const clientes = [...clientesCadastrados, ...clientesPlanilha];
         const contas = estado.status === "success" ? estado.dados.contas : [];
         const agencias =
@@ -101,7 +110,13 @@ export function DadosBancariosProvider({
             adicionarCliente,
             recarregar,
         };
-    }, [estado, clientesCadastrados, adicionarCliente, recarregar]);
+    }, [
+        estado,
+        clientesCadastrados,
+        clientesPlanilha,
+        adicionarCliente,
+        recarregar,
+    ]);
 
     return (
         <DadosBancariosContext.Provider value={valorContexto}>
