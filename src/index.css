@@ -91,6 +91,17 @@ body {
     flex-direction: column;
 }
 
+/* Truncamento multilinha com reticências */
+.truncar-2-linhas {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+}
+
 /* Acessibilidade: foco visível por teclado e atalho para conteúdo principal */
 :focus-visible {
     outline: 3px solid var(--cor-primaria);

@@ -4,6 +4,7 @@ import {
     extrairDigitos,
     filtrarClientes,
     normalizarTextoBusca,
+    ordenarClientesPorNome,
 } from "../filtrosClientes";
 
 const CLIENTES_MOCK: readonly Cliente[] = [
@@ -47,6 +48,53 @@ const CLIENTES_MOCK: readonly Cliente[] = [
 ];
 
 describe("filtrosClientes", () => {
+    it("ordena clientes alfabeticamente em português (ignorando caixa e acentos) com desempate por ID sem mutar o array", () => {
+        const listaDesordenada: readonly Cliente[] = [
+            {
+                id: "CLI-003",
+                cpfCnpj: "33333333333",
+                nome: "Zélia Costa",
+                email: "zelia@email.com",
+                endereco: "Rua C, 3",
+                estadoCivil: "Solteiro",
+            },
+            {
+                id: "CLI-002",
+                cpfCnpj: "22222222222",
+                nome: "ana silva",
+                email: "ana2@email.com",
+                endereco: "Rua B, 2",
+                estadoCivil: "Casado",
+            },
+            {
+                id: "CLI-004",
+                cpfCnpj: "44444444444",
+                nome: "Ágata Moura",
+                email: "agata@email.com",
+                endereco: "Rua D, 4",
+                estadoCivil: "Solteiro",
+            },
+            {
+                id: "CLI-001",
+                cpfCnpj: "11111111111",
+                nome: "Ana Silva",
+                email: "ana1@email.com",
+                endereco: "Rua A, 1",
+                estadoCivil: "Solteiro",
+            },
+        ];
+
+        const copiaAntes = [...listaDesordenada];
+        const ordenados = ordenarClientesPorNome(listaDesordenada);
+
+        expect(ordenados.map((cliente) => cliente.id)).toEqual([
+            "CLI-004", // Ágata Moura
+            "CLI-001", // Ana Silva (desempate por ID)
+            "CLI-002", // ana silva
+            "CLI-003", // Zélia Costa
+        ]);
+        expect(listaDesordenada).toEqual(copiaAntes);
+    });
     it("retorna toda a lista quando o termo de busca está vazio ou contém apenas espaços", () => {
         expect(filtrarClientes(CLIENTES_MOCK, "")).toHaveLength(3);
         expect(filtrarClientes(CLIENTES_MOCK, "   ")).toHaveLength(3);

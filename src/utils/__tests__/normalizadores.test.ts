@@ -6,12 +6,47 @@ import {
     normalizarCliente,
     normalizarConta,
     normalizarData,
+    normalizarDocumentoPlanilha,
     normalizarEstadoCivil,
     normalizarNumero,
     normalizarTipoConta,
 } from "../normalizadores";
 
 describe("normalizadores de domínio bancário", () => {
+    it("restaura zeros à esquerda apenas para CPFs (< 11 dígitos) sem alterar documentos completos ou CNPJs", () => {
+        expect(normalizarDocumentoPlanilha("1234567890")).toBe("01234567890");
+        expect(normalizarDocumentoPlanilha("123456789")).toBe("00123456789");
+        expect(normalizarDocumentoPlanilha("111.222.333-44")).toBe(
+            "11122233344",
+        );
+        expect(normalizarDocumentoPlanilha("12.345.678/0001-99")).toBe(
+            "12345678000199",
+        );
+        expect(normalizarDocumentoPlanilha("1234567000189")).toBe(
+            "1234567000189",
+        );
+        expect(normalizarDocumentoPlanilha("0")).toBe("");
+        expect(normalizarDocumentoPlanilha("00000000000")).toBe("");
+        expect(normalizarDocumentoPlanilha("")).toBe("");
+    });
+
+    it("preserva o vínculo entre cliente e conta quando o CPF perde zeros à esquerda em uma das abas", () => {
+        const cliente = normalizarCliente({
+            id: "CLI-010",
+            nome: "Carlos Lima",
+            cpfCnpj: "1234567890",
+            estadoCivil: "Solteiro",
+        });
+
+        const conta = normalizarConta({
+            id: "CTA-010",
+            cpfCnpjCliente: "012.345.678-90",
+            tipo: "corrente",
+        });
+
+        expect(cliente?.cpfCnpj).toBe("01234567890");
+        expect(conta?.cpfCnpjCliente).toBe("01234567890");
+    });
     it("converte datas ISO e brasileiras no horário local sem recuo de fuso", () => {
         const dataIso = normalizarData("1990-05-14");
         const dataBr = normalizarData("14/05/1990");
